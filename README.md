@@ -25,7 +25,7 @@ Install the desktop app, open it, and choose **Meet Skarix** to explore an edita
 | --- | --- |
 | **Your own studio** | Make product labels, planner stickers, decals or a one-off illustration. Start blank, import artwork, or take apart the editable starter sticker. |
 | **Editable artwork** | Build with text, shapes and Bézier paths. Add gradients, textures and shadows; organize layers into groups; reuse repeated details. |
-| **Precise layouts** | Set physical dimensions, align designs, arrange copies and nest a sheet. Inspect the cut boundary before using material. |
+| **Precise layouts** | Set physical dimensions, align designs, arrange copies and nest a sheet. Trace transparent artwork into custom sticker outlines with a border measured in millimeters. |
 | **Print and cut** | Prepare marked pages and matching contours in one project. Choose materials, pressure and passes, then review the output. |
 | **Local projects** | Keep working drafts on your computer and save portable project files with your editable designs. Existing sticker projects remain readable. |
 | **Optional AI design** | Let an MCP client help create and refine artwork in the live editor, with Undo. You review the result and operate the printer and cutter. |
@@ -35,14 +35,14 @@ Install the desktop app, open it, and choose **Meet Skarix** to explore an edita
 ## From artwork to cut
 
 1. Choose **Meet Skarix**, **Blank canvas**, or **Open project** on Home.
-2. Create or import artwork in **Design studio**. Use **Add shape**, text and drawing tools, set the physical dimensions, and inspect the pink cut outline.
+2. Create or import artwork in **Design studio**. Use **Add shape**, text and drawing tools, set the physical dimensions, and choose **Trace outline** for a sticker that follows your artwork. Inspect the pink cut line.
 3. Arrange copies on your sheet and choose the exact machine, paper and material.
 4. Open **Print & cut**, inspect the pages, and print at **actual size / 100%**.
 5. Review the matching cut job, check the material and mat, then operate the supported cutter. Follow the [print and cut guide](docs/CRICUT-WORKFLOW.md) for setup and alignment.
 
 ![Five-step Skarix workflow: design artwork, arrange a sheet, inspect print and cut previews, print at 100 percent, then cut the matching contours](docs/assets/skarix-workflow.svg)
 
-**Artwork and cut lines are separate.** Effects change how a design looks; the pink contour shows where the blade goes. Use **Fit Cut** or **Cut border** to adjust the outline, then inspect it before printing. Imported image silhouettes are not automatically traced.
+**Artwork and cut lines are separate.** Effects change how a design looks; the pink contour shows where the blade goes. Use **Fit Cut** or **Cut border** to adjust the outline, then inspect it before printing. For a transparent PNG, choose **Trace outline** to follow its silhouette, set a border, and preview the cut.
 
 ## Start your way
 

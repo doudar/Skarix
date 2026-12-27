@@ -30,7 +30,7 @@ The compact designer keeps shape presets behind **Add shape**. Drawing tools, ca
 
 The editor, previews and printed artwork share the same renderer. Appearance settings, group structure, visibility, locking and grid preferences are saved with the design and available through MCP. Hidden cut layers are omitted from cutting; visual effects do not change blade geometry.
 
-Work in physical dimensions, arrange copies, nest layouts, and inspect pink cut contours. Artwork and blade paths can be edited separately. Image silhouettes are not automatically traced.
+Work in physical dimensions, arrange copies, nest layouts, and inspect pink cut contours. Artwork and blade paths can be edited separately. **Trace outline** follows the visible artwork on the canvas, including transparent image edges and concave shapes. Set a border in millimeters and optionally cut interior holes. The live preview shows the paths that Apply saves as editable cut layers. Undo restores the previous cuts.
 
 **Cut border** automatically updates the cut when you change border width, stroke width, color or placement. Printed strokes sit inside the cut by default, with centered and outside options. Drag numeric fields horizontally in the designer to adjust values, or click to type.
 

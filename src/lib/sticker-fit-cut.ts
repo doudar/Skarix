@@ -66,7 +66,7 @@ function bounds(points: PointMm[]) {
   }
   return { x, y, width: right - x, height: bottom - y };
 }
-function fitArtworkLayers(design: StickerDesign) {
+export function fitArtworkLayers(design: StickerDesign) {
   if (
     design.elements.some(
       (e) => (e.operation === 'cut' || e.id === design.fitCut?.strokeId) && layerLocked(design, e),

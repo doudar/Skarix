@@ -12,6 +12,7 @@ import {
   selectionViewBox,
   layerHitRegions,
 } from '../lib/design-workflow';
+import { TraceOutlineDialog } from './TraceOutlineDialog';
 import { AppearancePanel } from './AppearancePanel';
 import { renderDesignContent } from '../lib/design-render';
 import {
@@ -100,6 +101,7 @@ export default function StickerDesigner({
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
     [space, setSpace] = useState({ width: 500, height: 500 });
+  const [tracing, setTracing] = useState(false);
   const artworkMarkup = useMemo(() => renderDesignContent(design, 'editor'), [design]);
   const [fitOptions, setFitOptions] = useState<FitCutOptions>(
     initial.fitCut ?? fitCutDefaults ?? { borderWidth: 1, strokeWidth: 0, strokeColor: '#222222' },
@@ -282,7 +284,7 @@ export default function StickerDesigner({
   }
 
   useEffect(() => {
-    if (!active || busy) return;
+    if (!active || busy || tracing) return;
     const key = (e: KeyboardEvent) => {
       const action = workspaceShortcut(e, isTextEditing(e.target));
       if (action) {
@@ -541,7 +543,7 @@ export default function StickerDesigner({
   editorController.current = {
     save,
     cancel: onClose,
-    busy: () => busy || fitting || saveInFlight.current,
+    busy: () => tracing || busy || fitting || saveInFlight.current,
     revision: () => draftRevision,
   };
   useEffect(() => {
@@ -560,7 +562,7 @@ export default function StickerDesigner({
     return () => onEditorController?.(undefined);
   }, [onEditorController]);
   async function save(request?: AiEditorResolution) {
-    if (busy || fitting || saveInFlight.current)
+    if (tracing || busy || fitting || saveInFlight.current)
       throw Error('Wait for the current editor operation to finish.');
     saveInFlight.current = true;
     setBusy(true);
@@ -640,7 +642,21 @@ export default function StickerDesigner({
       aria-label={fixedCanvas ? 'Card designer' : 'Sticker designer'}
       hidden={!active}
     >
-      <fieldset disabled={busy} className="designer-controls">
+      {tracing && (
+        <TraceOutlineDialog
+          design={design}
+          onClose={() => setTracing(false)}
+          onApply={(next) => {
+            history.setValue(next);
+            setSelected('');
+            setGroupSelection([]);
+            setShowCuts(true);
+            setError('');
+            setTracing(false);
+          }}
+        />
+      )}
+      <fieldset disabled={busy || tracing} className="designer-controls">
         <WorkspaceGrid>
           <WorkspacePanel kind="library">
             <WorkspacePanelHeading title="Design elements" />
@@ -1190,6 +1206,15 @@ export default function StickerDesigner({
               >
                 Fit Cut
               </button>
+              {!fixedCanvas && (
+                <button
+                  className="secondary compact"
+                  disabled={busy || fitting}
+                  onClick={() => setTracing(true)}
+                >
+                  Trace outline
+                </button>
+              )}
               <button
                 className="secondary compact"
                 aria-pressed={showCuts}

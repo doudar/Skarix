@@ -604,8 +604,7 @@ export default function StickerStudio({
     const bounds = designOutputBounds(design);
     if (!designer.id) next = appendSticker(next, id, bounds);
     else {
-      const previous = project.artwork.find((a) => a.id === id)?.design;
-      const oldBounds = previous ? designOutputBounds(previous) : design;
+      const oldBounds = designOutputBounds(designer.design);
       next = {
         ...next,
         version: 2,
@@ -1224,7 +1223,7 @@ export default function StickerStudio({
                 <p className="muted">
                   Fill and Auto arrange nest closed cut shapes with the selected spacing between
                   their edges. Cuts use custom paths when provided, otherwise the rounded rectangle.
-                  Automatic contour tracing and bleed are not included.
+                  Use Trace outline in the designer to follow a transparent image.
                 </p>
 
                 <div className="sticker-actions">
