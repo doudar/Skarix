@@ -6,7 +6,7 @@ Skarix retains CriProx's shared design, print, material, and cutting tools. Cutt
 
 1. Open **Design studio**. Use **Meet Skarix** for an editable example or import artwork.
 2. Choose machine, Letter or A4 paper, and physical artwork dimensions.
-3. Arrange copies, inspect **Show cuts**, and check the contours. Image silhouettes are not automatically traced.
+3. Arrange copies, inspect **Show cuts**, and check the contours. To follow a transparent image, select the artwork, open **Edit design**, and choose **Trace outline**.
 4. Choose a material and review pressure and passes. **Manage materials** retains cached Design Space materials and local presets.
 
 ## Prepare and print
@@ -30,6 +30,14 @@ Choose **Add shape** to open the preset picker; choosing a shape closes it. **Ad
 7. Toggle **Grid** and **Snap** above the canvas. Set spacing under **Canvas & cut settings → Grid settings**. The grid never prints. Exact values typed in fields or sent through MCP are retained; snapping applies to pointer drawing, movement and resizing.
 
 Expand **Canvas & cut settings** when you need dimensions, background or border settings. Before saving and printing, inspect the artwork and pink cut outlines, especially after hiding cut layers.
+
+## Trace a sticker outline
+
+In **Edit design**, choose **Trace outline**. Start with a transparent PNG for a shaped sticker. An opaque photo traces around its frame. The trace follows visible artwork within the canvas and ignores the canvas background and reference overlay.
+
+Set **Border width (mm)** and inspect the pink preview. Separate pieces can become one sticker when their borders meet. Turn on **Cut interior holes** for openings such as the center of a ring. Tiny specks and holes below 0.25 mm² are skipped.
+
+Choose **Apply outline** to replace the previous cuts and fitted border. You can edit the new paths in Layers, Undo the change, or trace again after changing the artwork. Save the design to the sheet to use those paths for printing and cutting.
 
 ## Adjust the cut border
 
