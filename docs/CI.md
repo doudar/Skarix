@@ -17,4 +17,19 @@ CI, release installers and installer previews all use the shared `artwork-test-f
 
 Actions are pinned to full commit hashes. actionlint 1.7.12 is downloaded from its official release and verified against its published SHA-256 before execution. Jobs have bounded timeouts and CI cancels superseded runs.
 
-Release Please generates version files and release notes from the exact successful main CI revision. The release workflow publishes only after every installer succeeds; failed installer runs leave the prepared version unpublished. Rerunning an old failed workflow retains its old configuration, so workflow fixes require a new run from the corrected main revision.
+Release Please generates version files and release notes from the exact successful main CI revision. The release workflow publishes only after every installer succeeds. Rerunning an old failed workflow retains its old configuration. If publication failed after the installers were built, check the draft and the original artifacts before starting another run.
+
+## Recover an interrupted publication
+
+The publisher looks up drafts in the authenticated release list. It checks the exact tag, target commit, title, release notes and draft status. When one matching draft has assets and the others are empty, it uses the populated draft. Multiple populated drafts, multiple empty drafts or conflicting metadata require manual review. No draft is deleted.
+
+The normal publish job uploads only missing files by release ID. A file with the wrong size, state or SHA-256 digest stops publication, as does an unexpected or duplicate name. The publisher retries transient connection errors on reads up to twice. If a write loses its response, check GitHub's state before attempting recovery.
+
+For a completed draft left by an older publisher, use Node 22 and the corrected publisher from a trusted checkout. Keep the original build artifacts. Rebuilding a signed installer may change its digest.
+
+1. Download `prepared-release` and the three `release-installer-*` archives from the same successful build jobs. Check each archive against its GitHub Actions artifact digest before extracting. Set `PREPARED_DIR` to the extracted prepared directory and `ASSETS_DIR` to a separate directory containing only the three extracted installers.
+2. Verify `release.bundle` with Git and use a separate checkout at the exact `sha` in `metadata.json` as the working directory. Confirm the tag points to that commit. Set `GITHUB_REPOSITORY` and supply `GH_TOKEN` through the environment with access to the repository's drafts.
+3. Run `node /path/to/corrected/.github/release-tools/publish.mjs --verify-only --release-id ID` with the numeric draft ID. This makes only GET requests. It verifies the three installers, the regenerated `SHA256SUMS.txt` and `SOURCE.txt` against GitHub's recorded sizes and digests. The archive digests and the extracted file digests are different.
+4. After the maintainer approves publication of that specific ID, repeat the command without `--verify-only`, keeping `--release-id ID`. This mode repeats verification and can only publish that complete draft. It cannot push refs, create a release, upload files or replace assets. Confirm the published release and its downloads. Review any empty duplicate separately.
+
+Run `npm ci --prefix .github/release-tools --ignore-scripts` and `npm test --prefix .github/release-tools` to exercise the publisher with local Git commits and a simulated GitHub API.

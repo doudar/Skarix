@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 export function git(...args) {
   return execFileSync('git', args, { encoding: 'utf8' }).trim();
@@ -22,23 +23,50 @@ export function pinHistory(github, sha) {
   return github;
 }
 
-export async function api(route, options = {}) {
-  const response = await fetch(
-    `https://api.github.com/repos/${process.env.GITHUB_REPOSITORY}/${route}`,
-    {
-      ...options,
-      headers: {
-        Accept: 'application/vnd.github+json',
-        Authorization: `Bearer ${process.env.GH_TOKEN}`,
-        'X-GitHub-Api-Version': '2022-11-28',
-        'Content-Type': 'application/json',
-        ...options.headers,
-      },
-    },
-  );
-  if (response.status === 404 && options.allowMissing) return null;
-  if (!response.ok) throw new Error(`GitHub ${route}: ${response.status} ${await response.text()}`);
-  return response.status === 204 ? null : response.json();
+const transientErrors = new Set([
+  'EPIPE',
+  'ECONNRESET',
+  'ECONNREFUSED',
+  'ETIMEDOUT',
+  'EAI_AGAIN',
+  'UND_ERR_SOCKET',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_BODY_TIMEOUT',
+]);
+
+export async function api(route, { allowMissing, upload, method = 'GET', headers, body } = {}) {
+  const host = upload ? 'uploads.github.com' : 'api.github.com';
+  const url = `https://${host}/repos/${process.env.GITHUB_REPOSITORY}/${route}`;
+  for (let attempt = 1; ; attempt++) {
+    let response;
+    try {
+      response = await fetch(url, {
+        method,
+        body,
+        redirect: 'error',
+        headers: {
+          Accept: 'application/vnd.github+json',
+          Authorization: `Bearer ${process.env.GH_TOKEN}`,
+          'X-GitHub-Api-Version': '2022-11-28',
+          'Content-Type': 'application/json',
+          ...headers,
+          // Never reuse a socket left idle while installers were uploading.
+          Connection: 'close',
+        },
+      });
+      // A connection can drop after the headers arrive, while reading the body.
+      if (response.ok) return response.status === 204 ? null : await response.json();
+    } catch (error) {
+      const code = error.cause?.code ?? error.code;
+      if (method !== 'GET' || attempt >= 3 || !transientErrors.has(code)) throw error;
+      console.warn(`GitHub GET ${route} failed (${code}). Retrying (${attempt}/2).`);
+      await sleep(250 * attempt);
+      continue;
+    }
+    if (response.status === 404 && allowMissing) return null;
+    throw new Error(`GitHub ${route}: ${response.status} ${await response.text()}`);
+  }
 }
 
 export function installerNames(version) {
