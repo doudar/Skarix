@@ -1,114 +1,114 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { GitHub, Manifest } from 'release-please';
-import { api, assertReleaseTarget, git, pinHistory } from './lib.mjs';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { Manifest } from 'release-please';
+import { api, assertReleaseTarget, git } from './lib.mjs';
 
-const base = process.env.BASE_SHA;
-function savePrepared(metadata, notes) {
-  assertReleaseTarget(metadata);
-  const output = process.env.PREPARED_DIR;
-  mkdirSync(output, { recursive: true });
-  git('bundle', 'create', path.join(output, 'release.bundle'), `${base}..HEAD`);
-  writeFileSync(path.join(output, 'metadata.json'), JSON.stringify(metadata, null, 2) + '\n');
-  writeFileSync(path.join(output, 'notes.md'), notes + '\n');
-  appendFileSync(
-    process.env.GITHUB_OUTPUT,
-    `created=true\nsha=${metadata.sha}\ntag=${metadata.tag}\n`,
-  );
-}
-if (!/^[a-f0-9]{40}$/.test(base) || git('rev-parse', 'HEAD') !== base) {
-  throw new Error('Check out the exact CI-tested revision.');
-}
-const runs = await api(
-  `actions/workflows/skarix-ci.yml/runs?head_sha=${base}&event=push&status=success&per_page=100`,
-);
-if (
-  !runs.workflow_runs.some(
-    (run) => run.head_branch === 'main' && run.head_sha === base && run.conclusion === 'success',
-  )
-) {
-  throw new Error('This revision has not passed Skarix CI on main.');
-}
-const startingHead = (await api('git/ref/heads/main')).object.sha;
-if (startingHead !== base) {
-  // Resume an interrupted publication using the exact commit already pushed,
-  // including on a later day when freshly generated notes would have a new date.
-  git('fetch', 'origin', startingHead);
-  if (
-    git('rev-parse', `${startingHead}^`) === base &&
-    /^chore\(main\): release \d+\.\d+\.\d+$/.test(git('show', '-s', '--format=%s', startingHead))
-  ) {
-    git('checkout', '--detach', startingHead);
-    const version = JSON.parse(readFileSync('package.json', 'utf8')).version;
-    const metadata = { base, sha: startingHead, version, tag: `v${version}` };
-    const release = await api(`releases/tags/${metadata.tag}`, { allowMissing: true });
-    if (!release || release.draft) {
-      const changelog = readFileSync('CHANGELOG.md', 'utf8');
-      const notes = changelog
-        .slice(changelog.indexOf(`## [${version}]`))
-        .split(/\n## \[/)[0]
-        .trim();
-      if (!notes.startsWith(`## [${version}]`)) throw new Error('Missing generated release notes.');
-      savePrepared(metadata, notes);
-      process.exit(0);
-    }
+const base = process.env.GITHUB_SHA;
+if (!/^[a-f0-9]{40}$/.test(base) || git('rev-parse', 'HEAD') !== base)
+  throw new Error('Expected the exact main push revision.');
+
+// A push gives us trusted main code and credentials even for a merged fork PR.
+// Match the final SHA for merge, squash and rebase, never an open PR or a direct push.
+async function mergedPullRequest() {
+  for (const delay of [0, 2000, 5000]) {
+    if (delay) await sleep(delay);
+    const pulls = await api(`commits/${base}/pulls`);
+    const pr = pulls.find(
+      (p) => p.merged_at && p.base.ref === 'main' && p.merge_commit_sha === base,
+    );
+    if (pr) return pr;
   }
-  console.log('Main has advanced or this release is already published; no release needed.');
-  appendFileSync(process.env.GITHUB_OUTPUT, 'created=false\n');
+}
+
+const pr = await mergedPullRequest();
+if (!pr) {
+  console.log('No merged PR for this push. Running checks only.');
   process.exit(0);
 }
-// The SHA pins both history and file reads even if main advances during preparation.
+
+// A queued merge can predate the previous run's version commit. Use the latest
+// stable tag for both version and changelog, even if main has moved on.
+const tags = git(
+  'for-each-ref',
+  '--sort=-version:refname',
+  '--format=%(refname:strip=2) %(parent) %(*parent)',
+  'refs/tags/v*',
+)
+  .split('\n')
+  .map((line) => line.split(/\s+/))
+  .filter(([name]) => /^v\d+\.\d+\.\d+$/.test(name));
+const existing = tags.find(([, parent]) => parent === base);
+if (existing) {
+  const release = await api(`releases/tags/${existing[0]}`, { allowMissing: true });
+  if (!release || release.draft)
+    throw new Error(
+      `${existing[0]} already tagged. Retry the original publish job with its saved installers.`,
+    );
+  console.log(`PR #${pr.number} already released as ${existing[0]}.`);
+  process.exit(0);
+}
+if (!tags.length) throw new Error('Expected the stable release tags in the checkout.');
+const [[previousTag, previousSource]] = tags;
+// A re-run of an old, failed build must never offer older code as a newer update.
+if (previousSource && git('merge-base', previousSource, base) !== previousSource)
+  throw new Error(`This merge predates the source of ${previousTag}. Refusing a stale release.`);
+const previous = git('rev-parse', `${previousTag}^{commit}`);
+
+// Feed Release Please one change per PR. This avoids counting both a merge
+// commit and its children or including another PR that merged while we waited.
+const title = pr.title.trim();
+const match = /^(\w+)(?:\([^)]+\))?(!)?:\s+(.+)$/.exec(title);
+const type = ['feat', 'fix', 'perf'].includes(match?.[1]) ? match[1] : 'change';
+const breaking = match?.[2] || /^BREAKING[ -]CHANGE:\s+\S/m.test(pr.body ?? '');
+const message = `${type}${breaking ? '!' : ''}: ${match?.[3] ?? title} (#${pr.number})`;
 const [owner, repo] = process.env.GITHUB_REPOSITORY.split('/');
-const github = await GitHub.create({
-  owner,
-  repo,
-  token: process.env.GH_TOKEN,
-  defaultBranch: 'main',
-});
-const manifest = await Manifest.fromManifest(pinHistory(github, base), base, undefined, undefined, {
+const source = {
+  repository: { owner, repo, defaultBranch: 'main' },
+  async getFileJson(file) {
+    if (file === '.release-please-manifest.json') return { '.': previousTag.slice(1) };
+    return JSON.parse(readFileSync(file, 'utf8'));
+  },
+  async *releaseIterator() {
+    yield { tagName: previousTag, sha: previous };
+  },
+  async *mergeCommitIterator() {
+    yield { sha: base, message, files: [] };
+    yield { sha: previous };
+  },
+};
+const manifest = await Manifest.fromManifest(source, base, undefined, undefined, {
   separatePullRequests: true,
 });
-const candidates = await manifest.buildPullRequests();
-if (!candidates.length) {
-  console.log('No unreleased application features or fixes; no release needed.');
-  appendFileSync(process.env.GITHUB_OUTPUT, 'created=false\n');
-  process.exit(0);
-}
-if (candidates.length !== 1 || !candidates[0].version)
-  throw new Error('Expected one application release.');
-const candidate = candidates[0];
+const [candidate] = await manifest.buildPullRequests();
+if (!candidate?.version) throw new Error(`No version generated for PR #${pr.number}.`);
 const version = candidate.version.toString();
-const allowed = new Set([
+const files = [
   'package.json',
   'package-lock.json',
-  'CHANGELOG.md',
   '.release-please-manifest.json',
-]);
-for (const update of candidate.updates) {
-  if (!existsSync(update.path) && !update.createIfMissing) continue;
-  if (!allowed.has(update.path)) throw new Error(`Unexpected release update: ${update.path}`);
-  writeFileSync(
-    update.path,
-    update.updater.updateContent(
-      existsSync(update.path) ? readFileSync(update.path, 'utf8') : undefined,
-    ),
-  );
+  'CHANGELOG.md',
+];
+for (const file of files) {
+  const update = candidate.updates.find((entry) => entry.path === file);
+  const content =
+    file === 'CHANGELOG.md'
+      ? git('show', `${previous}:${file}`) + '\n'
+      : readFileSync(file, 'utf8');
+  writeFileSync(file, update.updater.updateContent(content));
 }
+
 git('config', 'user.name', 'github-actions[bot]');
 git('config', 'user.email', '41898282+github-actions[bot]@users.noreply.github.com');
-// Keep the version commit's timestamp stable across retries on the same day.
-const date = String(Number(git('show', '-s', '--format=%ct', base)) + 1) + ' +0000';
-process.env.GIT_AUTHOR_DATE = date;
-process.env.GIT_COMMITTER_DATE = date;
-git('add', '--', ...allowed);
+git('add', '--', ...files);
 git('commit', '-m', `chore(main): release ${version}`);
-const metadata = { base, sha: git('rev-parse', 'HEAD'), version, tag: `v${version}` };
+const sha = git('rev-parse', 'HEAD');
+const metadata = { base, sha, version, tag: `v${version}`, pr: pr.number };
 assertReleaseTarget(metadata);
-const head = await api('git/ref/heads/main');
-if (![base, metadata.sha].includes(head.object.sha)) {
-  console.log('Main has advanced; its successful CI run will prepare the next release.');
-  appendFileSync(process.env.GITHUB_OUTPUT, 'created=false\n');
-  process.exit(0);
-}
-savePrepared(metadata, candidate.body.releaseData[0].notes);
-console.log(`Prepared ${metadata.tag} at ${metadata.sha}; nothing has been pushed or published.`);
+const output = process.env.PREPARED_DIR;
+mkdirSync(output, { recursive: true });
+git('bundle', 'create', path.join(output, 'release.bundle'), `${base}..HEAD`);
+writeFileSync(path.join(output, 'metadata.json'), JSON.stringify(metadata, null, 2) + '\n');
+writeFileSync(path.join(output, 'notes.md'), candidate.body.releaseData[0].notes + '\n');
+appendFileSync(process.env.GITHUB_OUTPUT, `sha=${sha}\n`);
+console.log(`Prepared ${metadata.tag} for PR #${pr.number} at ${sha}.`);

@@ -38,9 +38,13 @@ function addText(name, text) {
   });
 }
 addText('SHA256SUMS.txt', checksums);
+// Preserve the exact companion file when verifying a draft from the old workflow.
+const buildInfo = metadata.pr
+  ? `Pull request: https://github.com/${repository}/pull/${metadata.pr}\nSigned and notarized macOS app. Unsigned Windows and Linux installers.`
+  : 'Unsigned installers.';
 addText(
   'SOURCE.txt',
-  `Repository: https://github.com/${repository}\nCommit: ${sha}\nCI source: ${base}\nUnsigned installers.\n`,
+  `Repository: https://github.com/${repository}\nCommit: ${sha}\nCI source: ${base}\n${buildInfo}\n`,
 );
 
 async function list(route) {
@@ -112,6 +116,38 @@ function missingFiles(uploaded) {
   return missing;
 }
 
+async function pushVersion() {
+  // Never move main backwards. If another merge landed, its queued run will
+  // carry this tag's version and changelog forward onto the newer source.
+  const compare = () => api(`compare/${base}...main?per_page=1`);
+  const push = (...refs) =>
+    git(
+      '-c',
+      'credential.helper=',
+      '-c',
+      'credential.helper=!gh auth git-credential',
+      'push',
+      '--atomic',
+      'origin',
+      ...refs,
+      `${sha}:refs/tags/${tag}`,
+    );
+  const { status } = await compare();
+  if (status === 'identical') {
+    try {
+      return push(`${sha}:refs/heads/main`);
+    } catch (error) {
+      // An intervening merge can reject the atomic push. Only retry the tag
+      // when the original merge is still on main.
+      if ((await compare()).status !== 'ahead') throw error;
+    }
+  } else if (status !== 'ahead') {
+    throw new Error('Release source is no longer on main.');
+  }
+  console.log(`Main advanced. Tagging the tested version for ${base} without changing main.`);
+  push();
+}
+
 async function publish() {
   const tagged = await readTag();
   let { release, uploaded = [] } = await findRelease();
@@ -124,22 +160,7 @@ async function publish() {
   }
   if (!tagged) {
     if (release) throw new Error('Existing draft has no matching Git tag.');
-    const head = await api('git/ref/heads/main');
-    if (![base, sha].includes(head.object.sha)) {
-      console.log('Main advanced while building. Its CI run will release the newer revision.');
-      return;
-    }
-    git(
-      '-c',
-      'credential.helper=',
-      '-c',
-      'credential.helper=!gh auth git-credential',
-      'push',
-      '--atomic',
-      'origin',
-      `${sha}:refs/heads/main`,
-      `${sha}:refs/tags/${tag}`,
-    );
+    await pushVersion();
   }
   if (!release) {
     release = await api('releases', {

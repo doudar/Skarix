@@ -24,6 +24,10 @@ Defaults are `SITE_ORIGIN=https://doudar.github.io` and `SITE_BASE_PATH=/Skarix/
 
 The footer credits CriProx, Chris Engle and the original contributors. Historical release notes retain their original content.
 
-Keep website changes in separate non-breaking chore(site), docs(site), or style(site) pull requests so they do not create application releases.
-
 The header, footer and favicon use the Aurora badge shared with the app. Regenerate shared assets with `node --import tsx scripts/generate-brand.ts` before rebuilding the website.
+
+## Pull requests and releases
+
+Every PR merged into `main` triggers a Skarix release after checks pass, including website and documentation changes. A release increments the patch version by default. A PR title starting with `feat:` or `feat(site):` increments the minor version. Marking a breaking change with `!` before the title's colon or a `BREAKING CHANGE:` footer in the PR description increments the major version. Website deployment remains separate.
+
+For features that change the app, update `README.md` or a guide in `docs/`. A maintainer can apply the `documentation-not-needed` label when the feature needs no documentation changes. Website-only features pass this check without an app guide update.

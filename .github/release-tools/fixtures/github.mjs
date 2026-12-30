@@ -15,10 +15,16 @@ childProcess.execFileSync = (command, args, options) => {
   if (args[0] === 'tag') assert.ok(!process.argv.includes('--release-id'));
   if (!args.includes('push')) return exec(command, args, options);
   assert.ok(args.includes('--atomic'));
-  assert.ok(args.includes(metadata.sha + ':refs/heads/main'));
+  const updateMain = args.includes(metadata.sha + ':refs/heads/main');
+  assert.equal(updateMain, state.head === metadata.base);
   assert.ok(args.includes(metadata.sha + ':refs/tags/' + metadata.tag));
-  state.calls.push('push');
-  state.head = state.tag = metadata.sha;
+  if (state.advanceDuringPush && updateMain) {
+    state.head = state.advanceDuringPush;
+    throw new Error('non-fast-forward');
+  }
+  state.calls.push(updateMain ? 'push' : 'push tag');
+  if (updateMain) state.head = metadata.sha;
+  state.tag = metadata.sha;
   return '';
 };
 syncBuiltinESMExports();
@@ -50,7 +56,10 @@ globalThis.fetch = async (url, options) => {
   const { releases } = state;
   if (call === 'GET git/ref/tags/' + metadata.tag)
     return found(state.tag && { object: { type: 'commit', sha: state.tag } });
-  if (call === 'GET git/ref/heads/main') return found({ object: { sha: state.head } });
+  if (call === 'GET compare/' + metadata.base + '...main')
+    return found({
+      status: state.status ?? (state.head === metadata.base ? 'identical' : 'ahead'),
+    });
   if (call === 'GET releases/tags/' + metadata.tag)
     return found(releases.find((r) => r.tag_name === metadata.tag && !r.draft));
   if (call === 'GET releases') return page(releases);

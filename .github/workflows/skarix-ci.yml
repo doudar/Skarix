@@ -9,22 +9,47 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: skarix-ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Keep every main push, even when several PRs merge while an installer is signing.
+  group: skarix-ci-${{ github.event_name }}-${{ github.ref }}
+  queue: max
 
 jobs:
   studio:
     name: Studio / ${{ matrix.os }}
+    needs: workflows
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        include:
+          - os: ubuntu-latest
+            platform: linux
+            files: release/*.AppImage
+          - os: windows-latest
+            platform: windows
+            files: release/*.exe
+          - os: macos-latest
+            platform: macos
+            files: release/*.dmg
+    env:
+      RELEASE_SHA: ${{ needs.workflows.outputs.release_sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: env.RELEASE_SHA != ''
+        with:
+          name: prepared-release
+          path: ${{ runner.temp }}/prepared
+      - name: Test and build the versioned source
+        if: env.RELEASE_SHA != ''
+        shell: bash
+        run: |
+          git fetch "$RUNNER_TEMP/prepared/release.bundle" HEAD
+          test "$(git rev-parse FETCH_HEAD)" = "$RELEASE_SHA"
+          git checkout --detach "$RELEASE_SHA"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: 22
@@ -59,10 +84,33 @@ jobs:
           npx --no-install electron tests/app-shutdown.electron.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npx --no-install electron tests/app-shutdown.electron.cjs --ai
-      - name: Verify desktop packaging
+      - name: Verify unpacked desktop app
+        if: env.RELEASE_SHA == ''
         run: npx --no-install electron-builder --dir --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Build unsigned installer
+        if: env.RELEASE_SHA != '' && matrix.platform != 'macos'
+        run: npx --no-install electron-builder --x64 --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Sign, notarize, and verify macOS release installer
+        if: github.event_name == 'push' && env.RELEASE_SHA != '' && matrix.platform == 'macos'
+        run: node scripts/package-mac-release.cjs
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'true'
+          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: env.RELEASE_SHA != ''
+        with:
+          name: release-installer-${{ matrix.platform }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
+          retention-days: 14
 
   docs:
     name: Website and documentation
@@ -80,7 +128,7 @@ jobs:
           cache-dependency-path: site/package-lock.json
       - run: npm ci --prefix site
       - run: npm test --prefix site
-      - name: Check documentation and non-releasing website titles
+      - name: Check feature documentation
         if: github.event_name == 'pull_request'
         run: npm run check:docs --prefix site
       - run: npm run build --prefix site -- --offline
@@ -94,10 +142,16 @@ jobs:
   workflows:
     name: Validate workflows
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      release_sha: ${{ steps.prepare.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
@@ -112,4 +166,55 @@ jobs:
           curl --fail --location --retry 3 -o "$RUNNER_TEMP/actionlint.tar.gz" https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
           echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum --check
           tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
-          "$RUNNER_TEMP/actionlint" -color
+          # 1.7.12 predates GitHub's concurrency queue. Test its value separately.
+          "$RUNNER_TEMP/actionlint" -color -ignore '^unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"$'
+      - name: Prepare the version and release notes for this merge
+        id: prepare
+        if: github.repository == 'doudar/Skarix' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: node .github/release-tools/prepare.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREPARED_DIR: ${{ runner.temp }}/prepared
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: steps.prepare.outputs.sha != ''
+        with:
+          name: prepared-release
+          path: ${{ runner.temp }}/prepared
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Publish verified installers
+    needs: [workflows, studio, docs]
+    if: github.event_name == 'push' && needs.workflows.outputs.release_sha != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: prepared-release
+          path: ${{ runner.temp }}/prepared
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: release-installer-*
+          path: ${{ runner.temp }}/release-assets
+          merge-multiple: true
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22
+      - name: Verify and publish the same files without rebuilding
+        env:
+          RELEASE_SHA: ${{ needs.workflows.outputs.release_sha }}
+          GH_TOKEN: ${{ github.token }}
+          PREPARED_DIR: ${{ runner.temp }}/prepared
+          ASSETS_DIR: ${{ runner.temp }}/release-assets
+        run: |
+          git fetch "$PREPARED_DIR/release.bundle" HEAD
+          test "$(git rev-parse FETCH_HEAD)" = "$RELEASE_SHA"
+          git checkout --detach "$RELEASE_SHA"
+          node .github/release-tools/publish.mjs

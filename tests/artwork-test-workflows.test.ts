@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 test('CI, releases and installer previews prepare the same font before application tests', async () => {
-  for (const workflow of ['skarix-ci.yml', 'release.yml', 'installer-previews.yml']) {
+  for (const workflow of ['skarix-ci.yml', 'installer-previews.yml']) {
     const content = await readFile(
       new URL(`../.github/workflows/${workflow}`, import.meta.url),
       'utf8',
