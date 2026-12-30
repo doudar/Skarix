@@ -161,6 +161,33 @@ test('sheet cuts validate prepared geometry and readiness and allow pause, resum
   await close;
 });
 
+test('Joy 2 supports registration over BLE and rejects another cutter’s sheets', async () => {
+  const f = fixture();
+  const machine = 'joy-2';
+  await assert.rejects(
+    f.controller.command('connect', { machine, transport: 'usb', authorized: true }),
+    /supported connection/,
+  );
+  const connect = f.controller.command('connect', { machine, transport: 'ble', authorized: true });
+  f.reply({ status: 'connected', encrypted: true });
+  const state = await connect;
+  assert.equal(state.capabilities.cut, true);
+  assert.equal(state.capabilities.registrationScan, true);
+  assert.equal(state.experimental, true);
+  const registered = require('./fixtures/sheet-job.cjs')();
+  await assert.rejects(
+    f.controller.command('cutSheet', {
+      job: JSON.stringify(registered),
+      sheetIndex: 0,
+      materialReady: true,
+    }),
+    /different cutter/,
+  );
+  assert.equal(f.sent.length, 1);
+  const close = f.controller.close();
+  f.reply({ status: 'disconnected', encrypted: false });
+  await close;
+});
 test('worker termination rejects the pending request and loses authenticated state', async () => {
   const f = fixture(),
     connect = f.controller.command('connect', { transport: 'usb', authorized: true });
@@ -236,10 +263,14 @@ test('browser and unsupported hosts cannot start the native worker', async () =>
 });
 
 test('key availability exposes only a boolean and saved-only commands cannot request account refresh', async () => {
-  const f = fixture({ keyStore: { load: async () => 'never-publish-this-key' } });
+  const f = fixture({
+    keyStore: {
+      has: async () => true,
+      load: async () => assert.fail('key status must not request the key'),
+    },
+  });
   const status = await f.controller.keyStatus();
   assert.deepEqual(status, { available: true });
-  assert.ok(!JSON.stringify(status).includes('never-publish'));
   assert.equal(f.starts(), 0);
   const connect = f.controller.command('connect', {
     transport: 'usb',
@@ -256,12 +287,28 @@ test('key availability exposes only a boolean and saved-only commands cannot req
   await close;
   const unavailable = fixture({
     keyStore: {
-      load: async () => {
+      has: async () => {
         throw Error('private storage details');
       },
     },
   });
   assert.deepEqual(await unavailable.controller.keyStatus(), { available: false });
+});
+test('key status queries only the selected model without starting the worker', async () => {
+  const reads: string[] = [];
+  const f = fixture({
+    keyStore: {
+      has: async (machine: string) => {
+        reads.push(machine);
+        return machine === 'joy-2';
+      },
+    },
+  });
+  assert.deepEqual(await f.controller.keyStatus('explore-5'), { available: false });
+  assert.deepEqual(await f.controller.keyStatus('joy-2'), { available: true });
+  assert.deepEqual(await f.controller.keyStatus('manual'), { available: false });
+  assert.deepEqual(reads, ['explore-5', 'joy-2']);
+  assert.equal(f.starts(), 0);
 });
 function cache() {
   return [
@@ -294,7 +341,13 @@ test('session reuse requires one unexpired Cricut audience and its matching iden
 });
 test('machine key retrieval refuses missing consent and uninspected builds before reading any cache', async () => {
   const fetchImpl = () => assert.fail('no request permitted');
-  await assert.rejects(getMachineKey('10.8.81', { fetchImpl, profile: 'missing' }), /Authorize/);
+  for (const version of ['10.8.81', '10.16.114']) {
+    await assert.rejects(getMachineKey(version, { fetchImpl, profile: 'missing' }), /Authorize/);
+    await assert.rejects(
+      getMachineKey(version, { authorized: true, fetchImpl, profile: '' }),
+      /home directory/,
+    );
+  }
   await assert.rejects(
     getMachineKey('unknown', { authorized: true, fetchImpl, profile: 'missing' }),
     /inspected/,
@@ -321,7 +374,7 @@ test('macOS Explore 5 BLE exposes verified cutting and scopes saved keys to the 
   const sent: any[] = [];
   const c = createCutterController({
     platform: 'darwin',
-    keyStore: { load: async () => 'synthetic' },
+    keyStore: { has: async () => true },
     forkProcess: () => {
       child = new EventEmitter();
       child.send = (m: any, callback: Function) => {
@@ -336,6 +389,7 @@ test('macOS Explore 5 BLE exposes verified cutting and scopes saved keys to the 
   assert.equal(c.snapshot().experimental, false);
   assert.deepEqual(c.snapshot().transports, ['ble']);
   assert.deepEqual(await c.keyStatus('explore-5'), { available: true });
+  assert.deepEqual(await c.keyStatus('joy-2'), { available: false });
   const connect = c.command('connect', {
     transport: 'ble',
     authorized: true,

@@ -19,7 +19,11 @@ export function MachineGuideShapes({
   const guide = machineGuide(machine, paper),
     b = guide.bounds;
   const generated = guide.optical && optical && !captured;
-  const boundary = generated ? b : area;
+  const boundary = generated
+    ? b
+    : guide.matless && area.width > b.width
+      ? { ...area, x: b.x, width: b.width }
+      : area;
   const { width: w, height: h } = guide.page;
   return (
     <g pointerEvents="none" aria-label="Sheet space and keep-out guides">
@@ -66,6 +70,16 @@ export function MachineGuideLegend({
   conflicts = 0,
 }: Props & { conflicts?: number }) {
   const guide = machineGuide(machine, paper);
+  if (guide.matless)
+    return (
+      <div className="machine-guide-legend" role="status">
+        <strong>{guide.name} · Matless guide</strong>
+        <span>
+          Auto arrange fits Smart Vinyl within {guide.matless.width} mm. Print Then Cut arranges
+          stickers separately on numbered half sheets.
+        </span>
+      </div>
+    );
   return (
     <div className="machine-guide-legend" role="status">
       <strong>

@@ -35,10 +35,18 @@ const { buildPressureTest, startPressureTest } = require('../electron/cutter/pre
     radius: 1,
     rotation: 0,
   }));
-  const registered = await buildSheetJob(api, JSON.stringify(sheet), 0);
-  assert.ok(registered.config.ptcConfig);
-  assert.equal(registered.plot.paths.length, 54);
-  console.log('Verified a 54-contour native registered sheet with matching scan configuration.');
+  for (const passes of [1, 2]) {
+    sheet.cutSettings.passes = passes;
+    const registered = await buildSheetJob(api, JSON.stringify(sheet), 0);
+    assert.ok(registered.config.ptcConfig);
+    assert.equal(registered.prepared.contourCount, 54);
+    assert.equal(
+      registered.plot.paths.reduce((sum, p) => sum + p.numberOfPasses, 0),
+      54 * passes,
+    );
+    assert.ok(registered.plot.paths.every((p) => p.pressureValueSettings.value.grams === 80));
+  }
+  console.log('Verified a 54-contour registered Explore 5 sheet at 80 g with one and two passes.');
   // A synchronous callback crashes WASM on its first event even when plot building succeeds.
   const { Bifrost: B, Runtime: R } = api;
   const log = console.log,

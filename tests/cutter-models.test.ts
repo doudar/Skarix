@@ -64,7 +64,9 @@ test('registered jobs require the matching connected model and material family',
     () => provider.validateJob(JSON.stringify(job), 0, getMachine('explore-5')),
     /different cutter/,
   );
-  for (const id of ['joy', 'joy-2', 'expression']) {
+  job.machine = 'joy-2';
+  assert.throws(() => prepareSheetJob(JSON.stringify(job), 0), /unsupported registered/);
+  for (const id of ['joy', 'expression']) {
     assert.ok(generatedSheetIssue(id, 'letter'));
     job.machine = id;
     assert.throws(() => prepareSheetJob(JSON.stringify(job), 0));

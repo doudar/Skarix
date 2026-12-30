@@ -52,7 +52,7 @@ const publish = (patch) => {
 function message(error) {
   const text = error instanceof Error ? error.message : 'The cutter did not respond.';
   // Only our descriptive errors are passed to the renderer, never SDK dumps.
-  return /^(Open Design Space|The Cricut account|Could not|Cricut |Authenticated |Authorize |Invalid |Expected one|Bluetooth is|Carriage |Homing |The cutter|The research|Unverified|Missing or invalid|Cannot isolate)/.test(
+  return /^(Open Design Space|Direct cutting requires|The Cricut account|Could not|Cricut |Authenticated |Authorize |Invalid |Expected one|Bluetooth is|Carriage |Homing |The cutter|The research|Unverified|Missing or invalid|Cannot isolate)/.test(
     text,
   )
     ? text.slice(0, 300)
@@ -138,17 +138,20 @@ async function connect(
     );
     session.adapterId = [...session.adapters][0];
   } else {
-    const found = await session.scanBluetooth(5000, { signal: initialization?.signal });
+    const found = await session.scanBluetooth(machine.id === 'joy-2' ? 20000 : 5000, {
+      signal: initialization?.signal,
+      match: (d) => matchesDescriptor(B, machine, transport, d),
+    });
     if (!found.ready)
       throw Error(
         'Bluetooth is not ready after initialization. Enable Bluetooth and allow Bluetooth access for Skarix and its helper in system privacy settings, then try again.',
       );
     session.adapterId = [...session.adapters][0];
-    devices = found.devices.filter((d) => matchesDescriptor(B, machine, transport, d));
+    devices = found.devices;
   }
   if (devices.length !== 1)
     throw Error(
-      `Expected one ${machine.name}; found ${devices.length}. Quit Design Space and other apps using the cutter, then connect one powered-on cutter. Select Explore 5 inside Skarix; do not pair it in system Bluetooth settings.`,
+      `Expected one ${machine.name}; found ${devices.length}. Quit Design Space and other apps using the cutter, then connect one powered-on cutter. Select ${machine.name} inside Skarix; do not pair it in system Bluetooth settings.`,
     );
   if (transport === 'usb') await session.createUsbTransport(devices[0]);
   else
@@ -210,7 +213,16 @@ async function connect(
   device = createDevice(B, machine, connection);
   let remembered;
   try {
-    remembered = await authenticateWithKey(device, keyRecord, keyStore, runtime.applicationVersion);
+    remembered = await authenticateWithKey(
+      device,
+      keyRecord,
+      keyStore,
+      runtime.applicationVersion,
+      {
+        machine: machine.id,
+        signal: initialization?.signal,
+      },
+    );
   } catch (error) {
     if (error.code === 'RETRY_FRESH_KEY' && !fresh && !savedOnly) {
       // A new transport/handshake is required; never retry on a half-open connection.
@@ -322,11 +334,15 @@ process.on('message', async (request) => {
         onPhase: (phase) => publish({ phase }),
       });
       activeJob = job;
+      const matless = job.feed === 'matless';
       publish({
         status: 'cutting',
         cutSettings: job.resolved,
-        message:
-          'Job ready. Load the printed sheet on the mat. Registration scanning and cutting will follow measurement.',
+        message: matless
+          ? 'Feed Smart Vinyl straight under the guides. Joy 2 will load and measure it automatically.'
+          : selectedMachine.id === 'joy-2'
+            ? `Feed mat ${request.sheetIndex + 1} under the guides, arrow first. Joy 2 will measure it and scan the printed marks.`
+            : 'Job ready. Load the printed sheet on the mat. Registration scanning and cutting will follow measurement.',
       });
       jobDeadline = setTimeout(
         () => {
@@ -351,7 +367,11 @@ process.on('message', async (request) => {
             status: 'connected',
             phase: undefined,
             cutSettings: undefined,
-            message: result.cancelled ? 'Cut cancelled.' : 'Sheet cut complete — carriage idle.',
+            message: result.cancelled
+              ? 'Cut cancelled.'
+              : matless
+                ? 'Job complete — carriage idle.'
+                : 'Sheet cut complete — carriage idle.',
           });
         })
         .catch(async () => {
@@ -363,8 +383,9 @@ process.on('message', async (request) => {
             encrypted: false,
             phase: undefined,
             cutSettings: undefined,
-            message:
-              'The cutter did not confirm a successful registered cut. Check the printed marks, material, and machine before reconnecting.',
+            message: matless
+              ? 'Joy 2 did not confirm the job finished. Check the vinyl length, tool and machine before reconnecting.'
+              : 'The cutter did not confirm a successful registered cut. Check the printed marks, material, and machine before reconnecting.',
           });
           await cleanup();
         });

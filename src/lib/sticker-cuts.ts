@@ -1,8 +1,44 @@
 import type { StickerDesign } from './sticker-design';
 import { fitArtwork } from './export';
-import type { StickerPose } from './stickers';
-import { designCutPaths, designOutputBounds, type StickerCutPath } from './sticker-contours';
+import type { StickerPose, StickerSheet, StickerProject } from './stickers';
+import { shapePolygon, type PointMm } from './generated-registration';
+import {
+  designCutPaths,
+  designOutputBounds,
+  hasCustomCuts,
+  type StickerCutPath,
+} from './sticker-contours';
 export * from './sticker-contours';
+/** Place the same physical paths on either a registered page or a matless strip. */
+export function stickerSheetCuts(
+  project: StickerProject,
+  sheet: StickerSheet,
+  origin: PointMm = { x: 0, y: 0 },
+): StickerCutPath[] {
+  const artwork = new Map(project.artwork.map((a) => [a.id, a.design]));
+  return sheet.placements.flatMap((p) => {
+    const design = artwork.get(p.entry.card.id);
+    const pose = p.sticker;
+    if (!design || !hasCustomCuts(design)) {
+      const shape = { ...pose, x: origin.x + p.x, y: origin.y + p.y, itemId: p.entry.id };
+      return [{ points: shapePolygon(shape), closed: true }];
+    }
+    const a = (pose.rotation * Math.PI) / 180,
+      c = Math.cos(a),
+      s = Math.sin(a);
+    return stickerLocalCuts(design, pose, project.settings.fit).map((path) => ({
+      ...path,
+      points: path.points.map((point) => {
+        const x = point.x - pose.width / 2,
+          y = point.y - pose.height / 2;
+        return {
+          x: origin.x + p.x + p.width / 2 + x * c - y * s,
+          y: origin.y + p.y + p.height / 2 + x * s + y * c,
+        };
+      }),
+    }));
+  });
+}
 /** Local, unrotated sticker coordinates, including the same contain/cover and flips as its artwork. */
 export function stickerLocalCuts(
   design: StickerDesign,

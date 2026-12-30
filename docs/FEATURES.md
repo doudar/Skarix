@@ -6,7 +6,9 @@ Skarix — Open Source Cutting Studio — is based on CriProx by Chris Engle and
 
 Home offers a blank canvas, **Meet Skarix**, the continuing draft, and recent projects. The starter has a 100 × 100 mm rounded-square Aurora logo with ten editable layers: the badge, lighting, mint and coral chevrons, divider, textured wordmark and tagline. It uses no downloaded artwork.
 
-The starter loads automatically only when no saved draft exists. Opening it explicitly preserves the previous project in Recents. Blank projects stay blank when reopened. Save portable `.skarix.json` files for durable storage.
+The starter loads automatically only when no saved draft exists. Opening it explicitly preserves the previous project in Recents. Blank projects stay blank when reopened.
+
+You can still open a project file from Home or the **Editor** when **Recent projects** is unavailable. If Skarix shows **AUTOSAVE OFF**, use **Save** to keep a portable `.skarix.json` copy before switching projects or closing the app. Run one copy of Skarix at a time to avoid conflicts over local storage.
 
 Existing sticker projects remain readable. Legacy card projects can be exported from Home, including the last autosaved card draft even if it never appeared in Recents or the managed library. Recovery exports leave the stored draft unchanged. Their editing workspace and online catalogs are removed. User files, prior application storage and installation identifiers are preserved.
 
@@ -40,9 +42,16 @@ Undo/redo and clipboard shortcuts work in the active editor. Delete removes a se
 
 ## Print and cut
 
-Choose a machine, Letter or A4 paper and material settings. **Print & cut** prepares marked pages and matching contours. Inspect the preview, print at actual size, and use the matching job.
+For registered cutting, choose a machine, Letter or A4 paper and material settings. **Print & cut** prepares marked pages and matching contours. Inspect the preview, print at actual size, and use the matching job.
 
-The machine selector lists individual Cricut models, including **Explore 5**, without putting the operating system in the model name. Explore 5 retains its verified USB workflow. Maker 5 has experimental direct connection and registered cutting; Joy 2 has experimental connection only. Other models remain selectable with an explanation of the missing driver or sheet format. Model-specific keys, materials and jobs cannot be substituted across cutters. Explore 5 also supports macOS BLE connection and cutting using the inspected Design Space runtime. Connection, authentication, homing and cutting have been physically tested on a Mac. See [Print & cut](CRICUT-WORKFLOW.md).
+[Joy 2 on Windows](CRICUT-WORKFLOW.md#joy-2-on-windows) offers two experimental workflows over Bluetooth LE. Both still need hardware testing in Skarix.
+
+- **Print Then Cut** arranges stickers at their original size and rotation on numbered halves of Letter or A4 paper. Trim the page down the center and load one half at a time on a 4.5 × 12 inch LightGrip mat. Each half has its own registration marks and matching contours.
+- **Matless** sends contours directly to Smart Vinyl. Cut all paths, draw all paths, or draw open paths before cutting closed ones. Mixed jobs pause for a tool swap.
+
+Explore 5 retains its verified Windows USB workflow. Maker 5 has experimental direct connection and registered cutting. Other models remain selectable with an explanation of the missing driver or sheet format. Model-specific keys, materials and jobs cannot be substituted across cutters. On macOS, direct cutting is limited to **Explore 5 over Bluetooth LE**. Physical tests on a Mac covered connection, authentication, homing and cutting with the engine from Design Space 10.8.81. See [Print & cut](CRICUT-WORKFLOW.md).
+
+Skarix prepares artwork, registration marks and cut jobs locally. Direct Cricut control uses Bifrost and DeviceIO from an [installed copy of Design Space](INSTALLATION.md#design-space-compatibility-for-direct-cutting). Windows and macOS accept an exact match to either verified set of four engine files, even when the app version changes. Skarix can try a saved key for the same model and local user account after an update. Each connection still requires successful authentication.
 
 Cutters use a provider registry so other manufacturers, including Silhouette, can add their own transport, authentication and registration rules. Silhouette hardware support is not implemented yet. See [cutter providers](CUTTER-PROVIDERS.md).
 

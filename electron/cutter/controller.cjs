@@ -39,7 +39,7 @@ function createCutterController({
     capabilities: {
       ...CAPABILITIES,
       cut: selectedMachine.directCut,
-      registrationScan: selectedMachine.directCut,
+      registrationScan: selectedMachine.directCut && selectedMachine.generatedPaper.length > 0,
     },
   });
   const publish = (patch) => {
@@ -196,7 +196,7 @@ function createCutterController({
     }
     if (name === 'cutSheet') {
       if (state.status !== 'connected' || !state.encrypted || options.materialReady !== true)
-        throw Error('Connect securely and confirm the printed sheet and fine-point blade first.');
+        throw Error('Connect securely and confirm the material and tools first.');
       if (!selectedMachine.directCut) throw Error(selectedMachine.unavailableReason);
       getProvider(selectedMachine).validateJob(options.job, options.sheetIndex, selectedMachine);
     }
@@ -331,9 +331,10 @@ function createCutterController({
     const machine = getMachine(machineId);
     if (!machine.directConnect || forgetting) return { available: false };
     const provider = getProvider(machine);
-    if (!provider.platforms.includes(platform)) return { available: false };
+    if (!provider.platforms.includes(platform) || !provider.transports(machine, platform).length)
+      return { available: false };
     try {
-      return { available: !!(await keyStore?.load(provider.applicationVersion, machine.id)) };
+      return { available: (await keyStore?.has(machine.id)) === true };
     } catch {
       return { available: false };
     }

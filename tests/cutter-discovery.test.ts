@@ -149,6 +149,42 @@ test('Bluetooth discovery enumerates while scanning, then stops and cleans up', 
   assert.deepEqual(requests, [35, 12, 31, 14, 10]);
 });
 
+test('extended Bluetooth scan waits only for matching devices and stops by 20 seconds', async (t) => {
+  let elapsed = 0;
+  t.mock.method(Date, 'now', () => elapsed);
+  t.mock.method(require('node:timers/promises'), 'setTimeout', async (ms: number) => {
+    elapsed += ms;
+  });
+  for (const arrival of [5000, 15000, Infinity]) {
+    elapsed = 0;
+    const requests: number[] = [];
+    const child = fakeBridge((bytes, reply) => {
+      const top = fields(bytes);
+      if (one(top, 30, 2)) return reply(message(31, message(1, scalar(1, 2))));
+      const request = fields(one(top, 3, 2)).find((f: any) => f.number !== 1).number;
+      requests.push(request);
+      let data = Buffer.alloc(0);
+      if (request === 35) data = scalar(1, 1);
+      if (request === 31) {
+        const names = elapsed < arrival ? ['Other'] : ['Other', 'Joy A', 'Joy B'];
+        data = Buffer.concat(names.map((name) => message(1, message(3, Buffer.from(name)))));
+      }
+      reply(message(3, Buffer.concat([message(1, scalar(1, 2)), message(request + 1, data)])));
+    });
+    const session = new DiscoverySession('fixture', { spawnProcess: () => child });
+    try {
+      const options = { match: (d: { localName: string }) => d.localName.startsWith('Joy') };
+      await assert.rejects(session.scanBluetooth(20001, options), /duration/);
+      const result = await session.scanBluetooth(20000, options);
+      assert.equal(result.devices.length, arrival === Infinity ? 0 : 2);
+      assert.equal(elapsed, Math.min(arrival, 20000));
+    } finally {
+      await session.close();
+    }
+    assert.deepEqual(requests, [35, 12, ...Array(elapsed / 5000).fill(31), 14, 10]);
+  }
+});
+
 test('Timeout poisons a session so late replies cannot satisfy a later request', async () => {
   const child = fakeBridge(() => {});
   const session = new DiscoverySession('fixture.exe', { spawnProcess: () => child, timeoutMs: 10 });

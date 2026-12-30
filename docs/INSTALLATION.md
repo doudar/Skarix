@@ -54,11 +54,21 @@ After the workflow reaches main, use **Actions → Skarix installer previews →
 
 Run `npm run desktop:updates` in a development checkout. The isolated simulation uses an 8 MB fixture and verifies download progress, cancellation, checksums and installer handoff without launching an installer. Add `-- --scenario=checksum-failure`, `network-failure`, or `up-to-date` to exercise those cases.
 
+## Design Space compatibility for direct cutting
+
+Skarix creates artwork, marked print PDFs and matching cut jobs without Design Space. To connect directly to a Cricut cutter, Skarix needs the **Bifrost** engine and **DeviceIO** helper from a local Design Space installation. Bifrost prepares the machine instructions and DeviceIO communicates with the cutter.
+
+Windows and macOS use the same compatibility check. All four engine files must exactly match one of the sets verified in Design Space **10.8.81** or **10.16.114**. The app and installer version numbers can differ. An update that keeps those files unchanged remains compatible. If Skarix reports an unverified engine, direct connections are blocked. Check **Settings → Updates** for a Skarix release that supports the new engine.
+
+After a Design Space update, Skarix can try your saved key for the same cutter model under the same Windows or macOS user account. Every connection still requires successful authentication. If Skarix asks for setup again, sign in to Design Space, connect the selected cutter there, then quit Design Space before reconnecting in Skarix. See the [print and cut guide](CRICUT-WORKFLOW.md) for each model’s workflow.
+
 ## macOS cutter connection
 
-Install Design Space 10.8.81 in /Applications or your user Applications folder. Skarix resolves its app archive and native DeviceIO helper and verifies runtime component hashes. Quit Design Space and other apps using the cutter, then select Explore 5 and Bluetooth LE inside Skarix. Do not pair Explore 5 through system Bluetooth settings. Allow Bluetooth access when macOS requests it. Initialization waits up to five seconds for the controller; Cancel connection releases the attempt. The helper exposes a ready flag but cannot reliably distinguish disabled Bluetooth from denied permission.
+Direct cutting on macOS is limited to **Explore 5 over Bluetooth LE**. Install Design Space in `/Applications` or your user Applications folder. Quit Design Space and other apps using the cutter, then select Explore 5 and Bluetooth LE inside Skarix. Do not pair Explore 5 through system Bluetooth settings. Allow Bluetooth access when macOS requests it. Initialization waits up to five seconds for the controller. **Cancel connection** releases the attempt. The helper cannot reliably distinguish disabled Bluetooth from denied permission.
 
-Skarix includes a Bluetooth usage description. Signed releases use hardened runtime without App Sandbox; adopting App Sandbox would also require a Bluetooth entitlement. The saved-key store uses Electron safeStorage with macOS Keychain. The release checks verify signing and notarization, but permission attribution to the packaged app/helper, Keychain denial and update behavior still need hardware testing. Explore 5 Bluetooth connection and cutting have been physically tested on macOS.
+Skarix includes a Bluetooth usage description. Signed releases use hardened runtime without App Sandbox. Adopting App Sandbox would also require a Bluetooth entitlement. The saved-key store uses Electron safeStorage with macOS Keychain. The release checks verify signing and notarization, but permission attribution to the packaged app/helper, Keychain denial and update behavior still need hardware testing.
+
+Explore 5 Bluetooth connection and cutting were physically tested on macOS with the engine from Design Space 10.8.81. The 10.16.114 engine has passed offline checks on Windows and still needs hardware testing on both platforms.
 
 The installed application uses the Aurora rounded-square icon with mint and coral chevrons. **Meet Skarix** opens the matching editable logo project.
 

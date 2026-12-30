@@ -38,6 +38,12 @@ export type MachineDefinition = {
   deviceClass?: string;
   machineFamily?: number;
   mat?: { width: number; height: number };
+  matless?: {
+    width: number;
+    minHeight: number;
+    maxHeight: number;
+    margins: { top: number; left: number; bottom: number; right: number };
+  };
 };
 export const MACHINES: readonly MachineDefinition[];
 export function getMachine(id: string): MachineDefinition;

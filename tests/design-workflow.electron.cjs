@@ -1,5 +1,6 @@
 const { app, BrowserWindow } = require('electron');
 const { buildSync } = require('esbuild');
+const { pathToFileURL } = require('node:url');
 const fs = require('node:fs/promises'),
   path = require('node:path'),
   os = require('node:os');
@@ -24,6 +25,8 @@ app.on('window-all-closed', () => {});
     loader: { '.css': 'empty' },
     define: {
       'import.meta.env.DEV': 'false',
+      // Give the PDF preview worker the same package-relative URL that Vite resolves.
+      'import.meta.url': JSON.stringify(pathToFileURL(path.resolve('node_modules/entry.js')).href),
       __APP_VERSION__: JSON.stringify('test'),
       __APP_CHANGELOG__: '[]',
     },

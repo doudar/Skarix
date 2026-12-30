@@ -1,11 +1,11 @@
 # Print and cut with Skarix
 
-Skarix retains CriProx's shared design, print, material, and cutting tools. Cutting has been physically tested on macOS.
+Skarix retains CriProx's shared design, print, material, and cutting tools. Explore 5 cutting has been physically tested on macOS.
 
 ## Prepare a design
 
-1. Open **Design studio**. Use **Meet Skarix** for an editable example or import artwork.
-2. Choose machine, Letter or A4 paper, and physical artwork dimensions.
+1. On Home, choose **Meet Skarix** for an editable example or open the **Editor** to import artwork.
+2. Choose a machine and set physical artwork dimensions. For registered printing, choose Letter or A4 paper. For **Joy 2**, follow [Joy 2 on Windows](#joy-2-on-windows).
 3. Arrange copies, inspect **Show cuts**, and check the contours. To follow a transparent image, select the artwork, open **Edit design**, and choose **Trace outline**.
 4. Choose a material and review pressure and passes. **Manage materials** retains cached Design Space materials and local presets.
 
@@ -51,13 +51,43 @@ In the designer, change **Cut border** to automatically fit the cut around visib
 
 Drag numeric fields left or right to decrease or increase values, or click and type an exact value. Review the pink cut preview before saving to the sheet.
 
+## Before connecting a cutter
+
+Skarix generates the artwork, print PDF and matching contours. Direct control also requires the installed Design Space engine (Bifrost) and device helper (DeviceIO). On Windows and macOS, Skarix checks the four engine files against verified sets regardless of the app or installer version. For setup and troubleshooting, see [Design Space compatibility](INSTALLATION.md#design-space-compatibility-for-direct-cutting).
+
+Quit Design Space before connecting in Skarix. After an update, select the same cutter model and use the same Windows or macOS account so Skarix can try your saved key. The cutter must authenticate on every connection.
+
+## Joy 2 on Windows
+
+In **Editor → Sheet setup**, choose **Joy 2**. Direct control requires the Windows desktop app and Bluetooth LE. For first-time setup, follow the Design Space prompts, then close Design Space before connecting in Skarix. Both workflows are experimental and still need hardware testing in Skarix. Start with a small design. See the [Joy 2 quick start guide](https://help.cricut.com/hc/en-us/articles/36545520180887-Cricut-Joy-2-Quick-Start-Guide).
+
+### Joy 2 Print Then Cut
+
+Print on a full page and cut one numbered half at a time. Use a **4.5 × 12 inch LightGrip mat** and a Joy 2 fine-point blade. See [Cricut’s Joy 2 Print Then Cut guide](https://help.cricut.com/hc/en-us/articles/38613888983831-How-to-Print-Then-Cut-with-Cricut-Joy-2) for material and printer recommendations.
+
+1. Select **US Letter** or **A4** in **Sheet setup**. Open **Print & cut** and choose **Print Then Cut**. The Joy 2 **Printable Sticker Paper** preset starts at 160 g for two passes, intended to cut through the backing. Check the settings for your material and test on scrap first.
+2. Choose **Prepare print sheets**. Check the preview because Skarix rearranges stickers to fit each half while preserving their size and rotation. The available area per half is 82.25 × 253.7 mm on Letter or 79.3 × 271.3 mm on A4. Resize any sticker that cannot fit by itself.
+3. Print the prepared pages in portrait orientation at **100% / Actual size**. Trim each sheet along the dashed center line. Keep the printed mat numbers and all black registration marks intact.
+4. Connect the cutter and select the mat number matching the printed half. Place that half face up, aligned with the upper-left corner of the adhesive grid, with the top edge toward the machine.
+5. Confirm that you printed at actual size and that the blade and mat are ready. Choose **Cut mat** and guide the mat to the rollers when prompted. The Joy 2 loads and unloads automatically. Each half requires its own successful registration scan. If a scan fails, check the print scale, marks and placement before trying again.
+6. Repeat with each remaining numbered half. Skip any blank half.
+
+### Joy 2 without a mat
+
+1. Open **Print & cut**, choose **Matless** and select the Joy 2 **Smart Vinyl** preset. The blade defaults to 60 g and one pass. Skarix accepts 5–250 g and 1–5 passes for Joy 2 cuts.
+2. Review the selected sheet. Skarix trims blank space around the group while keeping the paths at their original size and spacing. If they span more than 114.3 mm (4.5 in) across, choose **Auto arrange** or resize the designs.
+3. Choose **Cut all paths** (default), **Draw all paths**, or **Draw open paths, cut closed paths**. Drawing follows the same contours as cutting. The pen uses one pass at 60 g.
+4. Connect the cutter. Install the blade for cutting or the pen for drawing and mixed jobs.
+5. Use 5.5-inch Smart Vinyl. Allow 12.7 mm on each side, 25.4 mm above the design and 12.7 mm below. Use at least 101.6 mm (4 in) of vinyl even for a small design. See [Cricut’s Smart Materials guide](https://help.cricut.com/hc/en-us/articles/1500007912041-All-About-Smart-Materials).
+6. Confirm the material and tool, then choose **Start job**. Feed the vinyl straight when prompted. Loading, measurement and unloading are automatic. In a mixed job the pen goes first. When prompted, replace it with the blade and choose **Resume**.
+
 ## Direct Explore 5 cutting
 
-The native controller supports Explore 5 over Windows USB/BLE and macOS BLE. macOS Bluetooth cutting has been physically tested. On Windows, USB is preferred and Bluetooth remains experimental. Other machine guides do not imply direct device support.
+The native controller supports Explore 5 over Windows USB/BLE and macOS BLE. On Windows, USB is preferred and Bluetooth remains experimental. On macOS, direct control is limited to Explore 5 over Bluetooth LE. Physical testing on Mac used the engine from Design Space 10.8.81. The newer engine still needs hardware testing.
 
 Choose the exact model in **Cutting method**. Model labels are platform-independent; the native Cricut provider uses inspected components from the installed Design Space app on Windows or macOS. Maker 5 now has experimental direct connection and registered cutting through its own runtime factory and machine-family key. It requires a Maker 5 material profile imported from Design Space or created in Manage materials. Explore 5 presets cannot be reused as Maker 5 presets automatically. Maker 5 has not been physically tested.
 
-Joy 2 has experimental direct connection, but this Letter/A4 workflow cannot prepare its smaller registered sheets. Original Joy and retired models without Print Then Cut cannot prepare registered pages. Older Explore and Maker models, Joy Xtra and Venture need a separate legacy driver before direct connection is available. They remain selectable for external workflows. Silhouette and other manufacturers can use separate providers; no Silhouette driver is implemented yet.
+Original Joy and retired models without Print Then Cut cannot prepare registered pages. Older Explore and Maker models, Joy Xtra and Venture need a separate legacy driver before direct connection is available. They remain selectable for external workflows. Silhouette and other manufacturers can use separate providers; no Silhouette driver is implemented yet.
 
 1. Use the inspected Design Space setup and connect one powered-on Explore 5. If no saved key exists, follow the app's Design Space sign-in and connection flow, then close Design Space.
 2. Review the printed page, contours, material, pressure and passes.

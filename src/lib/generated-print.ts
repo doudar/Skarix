@@ -7,11 +7,16 @@ import { fixedSheets, fullTemplate, PT_PER_MM } from './registration';
 import { renderSheet } from './export';
 import { buildBackPdfAtFrame, combineDuplexPdfs } from './registered-pdf';
 import { renderStickerSheet } from './sticker-output';
-import { stickerSheets, type StickerProject, type StickerPose } from './stickers';
-import { hasCustomCuts, stickerLocalCuts } from './sticker-cuts';
+import { generateJoyPrint } from './joy-print';
+import {
+  stickerSheets,
+  type StickerProject,
+  type StickerPose,
+  type StickerSheet,
+} from './stickers';
+import { hasCustomCuts, stickerSheetCuts } from './sticker-cuts';
 import {
   polygonPath,
-  shapePolygon,
   registrationConflicts,
   registrationGeometry,
   registrationOrigin,
@@ -21,10 +26,11 @@ import {
 export function drawRegistrationMarks(
   page: PDFPage,
   geometry: ReturnType<typeof registrationGeometry>,
+  offsetX = 0,
 ) {
   for (const polygon of geometry.marks)
     page.drawSvgPath(polygonPath(polygon), {
-      x: 0,
+      x: offsetX * PT_PER_MM,
       y: page.getHeight(),
       scale: PT_PER_MM,
       color: rgb(0, 0, 0),
@@ -44,6 +50,11 @@ export async function generateMarkedPrint(
   const project = input.project,
     settings = project.settings,
     machine = input.kind === 'stickers' ? input.project.machine : input.project.settings.machine;
+  if (machine === 'joy-2') {
+    if (input.kind !== 'stickers')
+      throw Error('Joy 2 Print Then Cut supports sticker projects only.');
+    return generateJoyPrint(input.project, progress, drawRegistrationMarks);
+  }
   const cutSettings = readCutSettings(settings);
   if (machine === 'manual' || (input.kind === 'cards' && input.project.settings.profile === 'nine'))
     throw Error(
@@ -138,27 +149,7 @@ export async function generateMarkedPrint(
       registration: geometry,
       contours:
         customCuts && input.kind === 'stickers'
-          ? sheet.placements.flatMap((p, i) => {
-              const design = input.project.artwork.find((a) => a.id === p.entry.card.id)?.design;
-              if (!design || !hasCustomCuts(design))
-                return [{ points: shapePolygon(shapes[i]), closed: true }];
-              const pose = (p as ReturnType<typeof stickerSheets>[number]['placements'][number])
-                .sticker;
-              const a = (pose.rotation * Math.PI) / 180,
-                c = Math.cos(a),
-                s = Math.sin(a);
-              return stickerLocalCuts(design, pose, input.project.settings.fit).map((path) => ({
-                ...path,
-                points: path.points.map((point) => {
-                  const x = point.x - pose.width / 2,
-                    y = point.y - pose.height / 2;
-                  return {
-                    x: origin.x + p.x + p.width / 2 + x * c - y * s,
-                    y: origin.y + p.y + p.height / 2 + x * s + y * c,
-                  };
-                }),
-              }));
-            })
+          ? stickerSheetCuts(input.project, sheet as StickerSheet, origin)
           : shapes,
     });
   }
@@ -254,6 +245,22 @@ export async function generatedPrintBundle(result: GeneratedPrintResult) {
   });
   zip.file('print-with-registration-marks.pdf', result.pdf);
   zip.file('matching-cut-job.skarix.json', result.job);
+  if (job.machine === 'joy-2') {
+    const order = job.sheets.map(
+      (s: { sheet: number; frontPdfPage: number; half: string }) =>
+        `Half ${s.sheet} – PDF page ${s.frontPdfPage}, ${s.half} side`,
+    );
+    zip.file('PRINT-ORDER.txt', order.join('\n'));
+    zip.file(
+      'READ-ME.txt',
+      `Print on ${job.paper === 'a4' ? 'A4' : 'US Letter'} in portrait at 100% / Actual size. Disable scaling and check that every numbered half has all four black corner marks.\n\n` +
+        'Trim down the dashed center line. Leave the outer edges intact. Align one numbered half with the upper-left corner of the adhesive grid on a 4.5 × 12 inch Joy LightGrip mat. Point TOP toward the machine. Select the matching half in Skarix before each cut.\n\n' +
+        'Keep this PDF and cut job together. The JSON records cut paths relative to each trimmed half. To cut again, reopen the same project and prepare the same layout in Skarix.\n\n' +
+        `Cut settings — ${cutSettingsSummary(cut)}\n\n` +
+        result.warnings.join('\n'),
+    );
+    return zip.generateAsync({ type: 'uint8array' });
+  }
   if (result.backPdf) zip.file('card-backs.pdf', result.backPdf);
   zip.file(
     'READ-ME.txt',

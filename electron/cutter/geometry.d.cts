@@ -9,6 +9,12 @@ export const REGISTRATION_METRICS: {
   clearance: number;
   printBleed: number;
 };
+export const JOY_REGISTRATION_METRICS: typeof REGISTRATION_METRICS & { opening: number };
+export function joyPrintArea(paper: string): RectMm;
+export function validateJoyPrintPath(
+  path: { closed: boolean; points: PointMm[] },
+  area: RectMm,
+): RectMm;
 export function registrationGeometry(
   machine: string,
   paper: string,
@@ -22,6 +28,10 @@ export function registrationGeometry(
 };
 export function registrationOrigin(paper: string, area: { width: number; height: number }): PointMm;
 export function polygonPath(points: PointMm[]): string;
+export function matlessGeometry(
+  contours: { points: PointMm[]; closed: boolean; tool: 'pen' | 'blade' }[],
+  material: NonNullable<import('../cutters/catalog.cjs').MachineDefinition['matless']>,
+): { height: number; length: number };
 export function shapePolygon(shape: CutShape, bleed?: number): PointMm[];
 export function registrationConflicts(
   shapes: CutShape[],

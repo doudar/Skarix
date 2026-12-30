@@ -23,7 +23,12 @@ import {
   rememberRecentProject,
   type RecentProject,
 } from './lib/recent-projects';
-import { newStickerProject, validateStickerProject, type StickerProject } from './lib/stickers';
+import {
+  newStickerProject,
+  readStickerProjectFile,
+  validateStickerProject,
+  type StickerProject,
+} from './lib/stickers';
 import { createStarterProject } from './lib/starter-project';
 import { getInitialColorTheme, applyColorTheme, saveColorTheme } from './lib/theme';
 import { openManagedProject } from './lib/managed-project';
@@ -67,7 +72,11 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [studioBusy, setStudioBusy] = useState(true);
   const [draft, setDraft] = useState<StickerProject>();
-  const [request, setRequest] = useState<{ sequence: number; project: StickerProject }>();
+  const [request, setRequest] = useState<{
+    sequence: number;
+    project: StickerProject;
+    recentId?: string;
+  }>();
   const [titleHost, setTitleHost] = useState<HTMLDivElement | null>(null);
   const [actionsHost, setActionsHost] = useState<HTMLDivElement | null>(null);
   const [printRequest, setPrintRequest] = useState(0);
@@ -122,8 +131,21 @@ export default function App() {
     };
   }, []);
   const remember = useCallback(async (project: StickerProject, fresh: boolean | string = false) => {
-    if (fresh) activeId.current = typeof fresh === 'string' ? fresh : undefined;
-    const items = await rememberRecentProject(project, 'stickers', activeId.current);
+    const id = fresh ? (typeof fresh === 'string' ? fresh : undefined) : activeId.current;
+    let items: RecentProject[];
+    try {
+      items = await rememberRecentProject(project, 'stickers', id);
+    } catch (error) {
+      // A snapshot of the outgoing draft must succeed or get explicit confirmation.
+      // A missing recent copy of the incoming project should never block opening it.
+      if (!fresh) throw error;
+      activeId.current = undefined;
+      saveActiveRecent();
+      setMessage(
+        'This project is open, but Recent projects is unavailable. Use Save to keep your changes.',
+      );
+      return;
+    }
     activeId.current = items.find((item) => item.workspace === 'stickers')?.id;
     saveActiveRecent(activeId.current);
     setRecent(items);
@@ -139,11 +161,8 @@ export default function App() {
       setBusy(false);
     }
   }
-  async function openProject(project: unknown, id?: string) {
-    const clean = validateStickerProject(project);
-    if (draft?.artwork.length) await remember(draft);
-    await remember(clean, id || true);
-    setRequest({ sequence: Date.now(), project: clean });
+  function openProject(project: StickerProject, recentId?: string) {
+    setRequest({ sequence: Date.now(), project, recentId });
     setView('studio');
   }
   function exportLegacy(value: unknown, name: string) {
@@ -196,7 +215,7 @@ export default function App() {
             aria-current={view === 'studio' ? 'page' : undefined}
             onClick={() => setView('studio')}
           >
-            Design studio
+            Editor
           </button>
         </nav>
         <div className="skarix-drag-space" />
@@ -258,7 +277,7 @@ export default function App() {
                   disabled={busy || studioBusy}
                   onClick={() => setView('studio')}
                 >
-                  Open design studio <ArrowRight size={17} />
+                  Open editor <ArrowRight size={17} />
                 </button>
                 <button
                   className="secondary"
@@ -313,7 +332,12 @@ export default function App() {
                     key={item.id}
                     disabled={busy || studioBusy}
                     onClick={() =>
-                      void run(async () => openProject(await readRecentProject(item.id), item.id))
+                      void run(async () =>
+                        openProject(
+                          validateStickerProject(await readRecentProject(item.id)),
+                          item.id,
+                        ),
+                      )
                     }
                   >
                     {item.preview ? <img src={item.preview} alt="" /> : <FolderOpen />}
@@ -426,13 +450,8 @@ export default function App() {
           event.target.value = '';
           if (file)
             void run(async () => {
-              if (file.size > 90_000_000) throw Error('Project exceeds 90 MB.');
-              const value = JSON.parse(await file.text());
-              if (!['skarix-stickers', 'criprox-stickers'].includes(value.kind))
-                throw Error(
-                  'This legacy project is preserved. Open it in CriProx; Skarix opens design projects.',
-                );
-              await openProject(value);
+              const { project, recentId } = await readStickerProjectFile(file);
+              openProject(project, recentId);
             });
         }}
       />

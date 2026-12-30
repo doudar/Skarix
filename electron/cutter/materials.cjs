@@ -64,6 +64,39 @@ const BUILTIN_MATERIALS = Object.entries(legacy).map(([id, p]) =>
     motion: [10, 100, 12, 200],
   }),
 );
+// Experimental starting settings from Ergane. The sticker paper preset is a through cut.
+BUILTIN_MATERIALS.push(
+  validateMaterial({
+    id: 'joy-2-smart-vinyl',
+    name: 'Smart Vinyl',
+    category: 'Vinyl',
+    machineId: 21,
+    machineName: 'Cricut Joy 2',
+    blade: 'dragKnife',
+    bladeName: 'Joy Blade',
+    source: 'builtin',
+    pressure: 60,
+    passes: 1,
+    pressures: [60],
+    adjustment: [-4, 0, 4],
+    motion: [4, 20, 6, 30],
+  }),
+  validateMaterial({
+    id: 'joy-2-sticker-paper',
+    name: 'Printable Sticker Paper',
+    category: 'Paper',
+    machineId: 21,
+    machineName: 'Cricut Joy 2',
+    blade: 'dragKnife',
+    bladeName: 'Joy Blade',
+    source: 'builtin',
+    pressure: 160,
+    passes: 2,
+    pressures: [160, 160],
+    adjustment: [-4, 0, 4],
+    motion: [4, 20, 6, 30],
+  }),
+);
 function materialForSettings(settings) {
   if (settings.cutProfile !== undefined) {
     const profile = validateMaterial(settings.cutProfile);
@@ -90,15 +123,24 @@ function passPressures(settings) {
       profile.pressures[Math.min(i, profile.pressures.length - 1)] + profile.adjustment[index],
   );
 }
-function directCutIssue(settings, machineId = 'explore-5') {
+function directCutIssue(settings, machineId = 'explore-5', feed) {
   const machine = getMachine(machineId);
   if (!machine.directCut) return machine.unavailableReason;
   const profile = materialForSettings(settings);
   if (profile.machineId !== machine.machineFamily)
     return `Direct cutting requires a ${machine.name} material profile. Select a matching material in Manage materials.`;
+  if (machine.id === 'joy-2') {
+    if (feed === 'matted' && profile.id === 'joy-2-smart-vinyl')
+      return 'Choose Printable Sticker Paper or a Joy 2 profile for printed material on a mat.';
+    if (feed === 'matless' && profile.id === 'joy-2-sticker-paper')
+      return 'Choose a Joy 2 Smart Vinyl profile for matless cutting.';
+  }
   if (profile.blade !== 'dragKnife')
     return `This material requires ${profile.bladeName}. Direct cutting currently supports the Fine-Point Blade.`;
-  if (passPressures(settings).some((p) => p <= 0 || p > 450))
+  const pressures = passPressures(settings);
+  if (machine.matless && (pressures.length > 5 || pressures.some((p) => p < 5 || p > 250)))
+    return 'Joy 2 supports 1–5 passes at 5–250 g in Skarix.';
+  if (pressures.some((p) => p <= 0 || p > 450))
     return 'This material uses a pressure sequence outside the supported 1–450 g range. Cut it in Design Space.';
   return '';
 }

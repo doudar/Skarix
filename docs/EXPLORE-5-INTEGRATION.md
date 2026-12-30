@@ -6,6 +6,23 @@ with **4.8.2**. An explicitly authorized USB session subsequently established en
 firmware, and completed an SDK homing operation with the blade removed. The user confirmed physical
 movement. A subsequent one-pass 80 g square cut was confirmed cleanly. Both workspaces now submit generated sheet jobs with native registration scanning, pressure/passes, and pause/resume/cancel. Optical acquisition and full-sheet alignment still need hardware validation.
 
+## Runtime compatibility update
+
+Windows and macOS use the same verified engine sets. Direct control requires all four files
+to match one complete set from Design Space **10.16.114** or **10.8.81**. The observed Windows
+installation markers (`43.8.12` and `43.2.0`, respectively) and application versions do
+not determine compatibility. Unknown or mixed component sets block direct connections.
+macOS direct control remains limited to Explore 5 over Bluetooth LE.
+
+On Windows, the installed 10.16.114 engine reports Bifrost **45.0.0**. Offline probes built a registered
+54-contour Explore 5 sheet, both Joy 2 halves for Letter and A4, and a mixed matless Joy 2 job.
+The physical results below apply to the earlier builds. Hardware validation is still needed for
+10.16.114.
+
+To repeat the offline plot checks, run `node scripts/cutter-pressure-probe.cjs`,
+`node scripts/cutter-custom-path-probe.cjs` and `node scripts/cutter-joy-probe.cjs`.
+These checks use synthetic paths and never connect to a cutter.
+
 ## What was inspected
 
 The local Windows installation has a `version` marker of 43.2.0. This is **not the Design Space
@@ -45,10 +62,9 @@ pair, activate, load, move, cut, or update firmware. Output includes recognized 
 counts, without unrelated device names, serial numbers, or addresses. Runtime diagnostics can
 appear on stderr; the report is JSON on stdout.
 
-`scripts/lib/cricut-runtime.cjs` pins four component hashes for each inspected runtime, including
-the 10.8.81 update. Unknown components fail before their code runs; the installation's version
-marker alone is insufficient. The research probe uses this loader; the packaged controller has a separately bounded loader in electron/cutter/runtime.cjs. The research CLI remains outside the packaged
-Electron application. The installed engine is used locally and is not a new redistributable driver.
+`scripts/lib/cricut-runtime.cjs` delegates to the same loader as the packaged controller,
+`electron/cutter/runtime.cjs`. The loader verifies the engine component hashes before execution.
+The research CLI remains outside the packaged Electron application.
 
 ### Physical connection probe
 
@@ -312,14 +328,16 @@ resume command. Native cancellation of a prior waiting job was also acknowledged
   machine-settings endpoint and rejects redirects. Login tokens are never saved or logged. The
   subsequent protected-key feature saves only a successfully authenticated machine key through
   Electron safeStorage in the main process, using Windows account protection. The worker accesses
-  that fixed store over private IPC; credentials never reach the renderer. A saved key is scoped to
-  Explore 5 and the inspected application version, tried before session lookup, and removed on a
-  failed handshake before one fresh-key retry. Disconnect and **Forget saved key** removes it.
+  that fixed store over private IPC. Credentials never reach the renderer. Across verified
+  engines, Skarix can try a saved key for the same model and operating system user account.
+  Each connection must authenticate successfully. Disconnect and choose **Forget saved key**
+  to remove the key for the selected model.
   A fresh app-service USB test authenticated, read firmware 4.8.2 and idle status, then disconnected.
 - Portable sticker projects embed artwork, the ordered sheet items, layout settings, and optional
   original captured PDF bytes. Capture geometry is checked again when reopening the file.
-- Sticker exports contain PNG artwork, matching SVG cut references, and a coordinate CSV. Design
-  Space remains responsible for making and executing the cut job.
+- Sticker exports contain PNG artwork, matching SVG cut references, and a coordinate CSV.
+  Skarix now generates marked PDFs and matching cut jobs itself. Direct cutting uses the installed
+  Bifrost engine for native jobs and DeviceIO for device communication.
 - Reusable registered PDFs use captured marks with per-slot artwork replacement. Geometry checks
   are plausibility checks, not authentication or physical sensor validation.
 

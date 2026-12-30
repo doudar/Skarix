@@ -1,6 +1,7 @@
 const { spawn } = require('node:child_process');
-const { setTimeout: delay } = require('node:timers/promises');
+const timers = require('node:timers/promises');
 const { findCricutInstallation } = require('../cricut-installation.cjs');
+const { verifiedInstallation } = require('./runtime.cjs');
 const { message, scalar, fields, one, frame, FrameReader } = require('./wire.cjs');
 
 // This client deliberately has no transport-create/connect/send-to-device operation.
@@ -142,18 +143,35 @@ class DiscoverySession {
       )
         return true;
       if (Date.now() >= deadline) return false;
-      await delay(Math.min(pollMs, deadline - Date.now()), undefined, { signal });
+      await timers.setTimeout(Math.min(pollMs, deadline - Date.now()), undefined, { signal });
     } while (Date.now() < deadline);
     return false;
   }
+  async enumerateBluetooth(id) {
+    const response = await this.adapterRequest(id, 31, 32);
+    return response
+      .filter((field) => field.number === 1)
+      .map((field) => {
+        if (field.wire !== 2) throw new Error('Invalid Bluetooth descriptor');
+        const descriptor = fields(field.value);
+        return {
+          deviceIdHigh: one(descriptor, 1, 0) ?? 0,
+          deviceIdLow: one(descriptor, 2, 0) ?? 0,
+          localName: one(descriptor, 3, 2)?.toString('utf8') ?? '',
+          manufacturerData: one(descriptor, 4, 2) ?? Buffer.alloc(0),
+        };
+      });
+  }
   async scanBluetooth(durationMs = 1500, options = {}) {
-    const { signal } = options;
+    const { signal, match } = options;
     signal?.throwIfAborted();
     const abort = () => this.fail(new Error('Bluetooth initialization or scan cancelled.'));
     signal?.addEventListener('abort', abort, { once: true });
     try {
-      if (!Number.isInteger(durationMs) || durationMs < 0 || durationMs > 5000)
-        throw new Error('Bluetooth scan duration must be between 0 and 5000 ms');
+      const interval = 5000;
+      const limit = match ? 20000 : interval;
+      if (!Number.isInteger(durationMs) || durationMs < 0 || durationMs > limit)
+        throw new Error(`Bluetooth scan duration must be between 0 and ${limit} ms`);
       const id = await this.create('ble');
       const ready = await this.waitForBluetoothReady(id, options);
       if (!ready) return { ready: false, devices: [] };
@@ -165,22 +183,20 @@ class DiscoverySession {
           );
       };
       checkError(await this.adapterRequest(id, 12, 13));
-      await delay(durationMs, undefined, { signal });
-      const response = await this.adapterRequest(id, 31, 32);
-      checkError(await this.adapterRequest(id, 14, 15));
-      const devices = response
-        .filter((field) => field.number === 1)
-        .map((field) => {
-          if (field.wire !== 2) throw new Error('Invalid Bluetooth descriptor');
-          const descriptor = fields(field.value);
-          return {
-            deviceIdHigh: one(descriptor, 1, 0) ?? 0,
-            deviceIdLow: one(descriptor, 2, 0) ?? 0,
-            localName: one(descriptor, 3, 2)?.toString('utf8') ?? '',
-            manufacturerData: one(descriptor, 4, 2) ?? Buffer.alloc(0),
-          };
-        });
-      return { ready, devices };
+      // Keep scanning through slow reconnects, but return at the first normal
+      // scan interval with a match. Preserve multiple matches for the caller.
+      const deadline = Date.now() + durationMs;
+      try {
+        let devices;
+        do {
+          await timers.setTimeout(Math.min(interval, deadline - Date.now()), undefined, { signal });
+          devices = await this.enumerateBluetooth(id);
+          if (match) devices = devices.filter(match);
+        } while (durationMs > interval && !devices.length && Date.now() < deadline);
+        return { ready, devices };
+      } finally {
+        if (!this.failure) checkError(await this.adapterRequest(id, 14, 15));
+      }
     } finally {
       signal?.removeEventListener('abort', abort);
     }
@@ -215,12 +231,7 @@ class DiscoverySession {
 async function discoverCricutDevices({ bluetooth = false, installation, sessionOptions } = {}) {
   const installed = installation ?? (await findCricutInstallation());
   if (!installed?.bridgeInstalled) throw new Error('Cricut DeviceIO is not installed');
-  if (
-    installed.platform === 'darwin'
-      ? installed.applicationVersion !== '10.8.81'
-      : installed.version !== '43.2.0'
-  )
-    throw new Error('DeviceIO diagnostics require the inspected Design Space build.');
+  await verifiedInstallation(installed);
   const executable = installed.bridgeExecutable;
   const session = new DiscoverySession(executable, sessionOptions);
   try {

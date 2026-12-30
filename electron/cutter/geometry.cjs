@@ -7,9 +7,20 @@ const REGISTRATION_METRICS = {
   clearance: 18 * MM_PER_PT,
   printBleed: 2 * MM_PER_PT,
 };
+// Joy 2 scans one trimmed half at a time. Dimensions follow Ergane's Joy 2 layout.
+const JOY_REGISTRATION_METRICS = {
+  arm: 25.4,
+  thickness: 1.5,
+  edgeInset: 5,
+  clearance: 6.35,
+  printBleed: 0,
+  opening: 3.175,
+};
 function registrationGeometry(machine, paper) {
   const page = paper === 'letter' ? { width: 215.9, height: 279.4 } : { width: 210, height: 297 };
-  const m = REGISTRATION_METRICS;
+  const joy = machine === 'joy-2';
+  if (joy) page.width /= 2;
+  const m = joy ? JOY_REGISTRATION_METRICS : REGISTRATION_METRICS;
   const x = m.edgeInset,
     y = m.edgeInset;
   const frame = { x, y, width: page.width - 2 * x, height: page.height - 2 * y };
@@ -34,13 +45,15 @@ function registrationGeometry(machine, paper) {
         point(x2, y2 + h),
       ];
       if (corner === 0) {
-        marks.push(rectangle(2 * m.thickness, 0, m.arm - 2 * m.thickness, m.thickness));
-        marks.push(rectangle(0, 2 * m.thickness, m.thickness, m.arm - 2 * m.thickness));
-        marks.push([
-          point(m.thickness / 2, 0),
-          point(m.thickness, m.thickness),
-          point(0, m.thickness),
-        ]);
+        const gap = m.opening ?? 2 * m.thickness;
+        marks.push(rectangle(gap, 0, m.arm - gap, m.thickness));
+        marks.push(rectangle(0, gap, m.thickness, m.arm - gap));
+        if (!joy)
+          marks.push([
+            point(m.thickness / 2, 0),
+            point(m.thickness, m.thickness),
+            point(0, m.thickness),
+          ]);
       } else marks.push(rectangle(0, 0, m.arm, m.thickness), rectangle(0, 0, m.thickness, m.arm));
       for (const [w, h] of [
         [m.arm + m.clearance, m.thickness + m.clearance],
@@ -58,8 +71,18 @@ function registrationGeometry(machine, paper) {
     frame,
     marks,
     keepOuts,
-    source: 'cricut-machine-metrics-10.8.81',
-    placement: 'skarix-page-frame-v2',
+    source: joy ? 'ergane-joy-2' : 'cricut-machine-metrics-10.8.81',
+    placement: joy ? 'skarix-joy-2-half-v1' : 'skarix-page-frame-v2',
+  };
+}
+function joyPrintArea(paper) {
+  const { frame } = registrationGeometry('joy-2', paper);
+  const inset = JOY_REGISTRATION_METRICS.thickness + JOY_REGISTRATION_METRICS.clearance;
+  return {
+    x: frame.x + inset,
+    y: frame.y + inset,
+    width: frame.width - 2 * inset,
+    height: frame.height - 2 * inset,
   };
 }
 function registrationOrigin(paper, area) {
@@ -70,6 +93,69 @@ function polygonPath(points) {
   return (
     points.map((p, i) => `${i ? 'L' : 'M'} ${p.x.toFixed(6)} ${p.y.toFixed(6)}`).join(' ') + ' Z'
   );
+}
+function pathBounds(value, area) {
+  if (
+    !value ||
+    typeof value.closed !== 'boolean' ||
+    !Array.isArray(value.points) ||
+    value.points.length < (value.closed ? 3 : 2) ||
+    value.points.length > 2000
+  )
+    throw Error('Invalid custom cut path.');
+  let x = Infinity,
+    y = Infinity,
+    right = 0,
+    bottom = 0;
+  for (const p of value.points) {
+    if (
+      !p ||
+      !Number.isFinite(p.x) ||
+      !Number.isFinite(p.y) ||
+      p.x < 0 ||
+      p.y < 0 ||
+      p.x > area.width ||
+      p.y > area.height
+    )
+      throw Error('Invalid custom cut path.');
+    x = Math.min(x, p.x);
+    y = Math.min(y, p.y);
+    right = Math.max(right, p.x);
+    bottom = Math.max(bottom, p.y);
+  }
+  const width = right - x,
+    height = bottom - y;
+  if (Math.hypot(width, height) < 0.05) throw Error('Cut path is too short.');
+  return { x, y, width, height, bottom };
+}
+function validateJoyPrintPath(path, area) {
+  // Keep the whole path inside the scan frame, even between the corner marks.
+  const epsilon = 1e-5;
+  const bounds = pathBounds(path, {
+    width: area.x + area.width + epsilon,
+    height: area.y + area.height + epsilon,
+  });
+  if (path.tool !== undefined || bounds.x < area.x - epsilon || bounds.y < area.y - epsilon)
+    throw Error('Invalid Joy 2 blade path or path outside the printed half’s cut area.');
+  return bounds;
+}
+// Both the preview and the native worker derive feed length from the actual paths.
+function matlessGeometry(contours, material) {
+  if (!Array.isArray(contours) || !contours.length || contours.length > 2000)
+    throw Error('Choose a sheet with 1–2,000 visible paths.');
+  const area = { width: material.width, height: material.maxHeight };
+  let pointCount = 0,
+    height = material.minHeight;
+  for (const contour of contours) {
+    const bounds = pathBounds(contour, area);
+    if (!['pen', 'blade'].includes(contour.tool)) throw Error('Invalid Joy 2 tool.');
+    pointCount += contour.points.length;
+    if (pointCount > 200000) throw Error('Too many cut path points.');
+    height = Math.max(height, bounds.bottom);
+  }
+  const { top, bottom } = material.margins;
+  // Use the same precision as the SVG paths before rounding up for display.
+  return { height, length: Number((height + top + bottom).toFixed(6)) };
 }
 function shapePolygon(shape, bleed = 0) {
   const a = (shape.rotation * Math.PI) / 180,
@@ -143,8 +229,13 @@ function registrationConflicts(shapes, geometry, bleed = 0) {
   return { blocked, clearance };
 }
 module.exports = {
+  pathBounds,
+  matlessGeometry,
   MM_PER_PT,
   REGISTRATION_METRICS,
+  JOY_REGISTRATION_METRICS,
+  joyPrintArea,
+  validateJoyPrintPath,
   polygonPath,
   registrationConflicts,
   registrationGeometry,

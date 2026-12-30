@@ -29,8 +29,10 @@ export default function CutSettingsControls({
   value,
   onChange,
   machine = 'explore-5',
+  feed,
 }: {
   machine?: string;
+  feed?: 'matless' | 'matted';
   value: CutSettings;
   onChange: (patch: Partial<CutSettings>) => void;
 }) {
@@ -84,14 +86,18 @@ export default function CutSettingsControls({
   }, []);
   const profiles = libraryMaterials(library);
   if (!profiles.some((p) => p.id === selected.id)) profiles.push(selected);
+  const family = getMachine(machine).machineFamily;
   const options = profiles.filter(
     (p) =>
       p.id === selected.id ||
-      `${p.name} ${p.category} ${p.machineName} ${p.bladeName}`
-        .toLowerCase()
-        .includes(search.toLowerCase()),
+      ((machine !== 'joy-2' || p.machineId === family) &&
+        !(feed === 'matted' && p.id === 'joy-2-smart-vinyl') &&
+        !(feed === 'matless' && p.id === 'joy-2-sticker-paper') &&
+        `${p.name} ${p.category} ${p.machineName} ${p.bladeName}`
+          .toLowerCase()
+          .includes(search.toLowerCase())),
   );
-  const issue = directCutIssue(value, machine);
+  const issue = directCutIssue(value, machine, feed);
   async function importAll() {
     setBusy(true);
     setError('');
@@ -163,12 +169,14 @@ export default function CutSettingsControls({
         </select>
       </div>
       <div className="setting-group">
-        <label htmlFor={`${id}-grams`}>Cut pressure (g)</label>
+        <label htmlFor={`${id}-grams`}>
+          {machine === 'joy-2' ? 'Blade pressure (g)' : 'Cut pressure (g)'}
+        </label>
         <input
           id={`${id}-grams`}
           type="number"
-          min={1}
-          max={4500}
+          min={machine === 'joy-2' ? 5 : 1}
+          max={machine === 'joy-2' ? 250 : 4500}
           step={1}
           value={passPressures(value)[0]}
           onChange={(e) => {
@@ -192,7 +200,10 @@ export default function CutSettingsControls({
           value={value.cutPasses}
           onChange={(e) => onChange({ cutPasses: Number(e.target.value) })}
         >
-          {Array.from({ length: MAX_CUT_PASSES }, (_, i) => i + 1).map((p) => (
+          {Array.from(
+            { length: machine === 'joy-2' ? Math.max(5, value.cutPasses) : MAX_CUT_PASSES },
+            (_, i) => i + 1,
+          ).map((p) => (
             <option key={p} value={p}>
               {p} {p === 1 ? 'pass' : 'passes'}
             </option>
@@ -200,6 +211,8 @@ export default function CutSettingsControls({
         </select>
       </div>
       <p className="field-note material-pressure">
+        {selected.id === 'joy-2-sticker-paper' &&
+          'The preset is intended to cut through the backing. Test on scrap first. '}
         <strong>{passPressures(value).join(' / ')} g</strong> · pressure for each pass. Editing Cut
         pressure sets every pass to that value. Extra passes repeat the final pressure. Saved with
         this project and cut job.
@@ -354,7 +367,7 @@ function MaterialManager({
                   ? selected.machineName
                   : `Cricut ${getMachine(machine).name}`,
               blade: 'dragKnife',
-              bladeName: 'Fine-Point Blade',
+              bladeName: machine === 'joy-2' ? 'Joy Blade' : 'Fine-Point Blade',
               pressure: 80,
               passes: 1,
               pressures: [80],
