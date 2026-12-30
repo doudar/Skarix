@@ -19,10 +19,20 @@ const tags = new Set([
   'desc',
   'text',
   'tspan',
+  'image',
+]);
+const fontTags = new Set(['font', 'font-face', 'glyph', 'missing-glyph']);
+const fontAttrs = new Set(['horiz-adv-x', 'units-per-em', 'ascent', 'descent', 'unicode']);
+const namespaces = new Map([
+  ['xmlns', 'http://www.w3.org/2000/svg'],
+  ['xmlns:xlink', 'http://www.w3.org/1999/xlink'],
+  ['xmlns:ooo', 'http://xml.openoffice.org/svg/export'],
+  ['xmlns:presentation', 'http://sun.com/xmlns/staroffice/presentation'],
+  ['xmlns:smil', 'http://www.w3.org/2001/SMIL20/'],
+  ['xmlns:anim', 'urn:oasis:names:tc:opendocument:xmlns:animation:1.0'],
+  ['xmlns:svg', 'urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0'],
 ]);
 const attrs = new Set([
-  'xmlns',
-  'xmlns:xlink',
   'id',
   'aria-label',
   'width',
@@ -70,6 +80,10 @@ const attrs = new Set([
   'font-weight',
   'font-style',
   'text-anchor',
+  'textLength',
+  'lengthAdjust',
+  'white-space',
+  'xml:space',
   'dominant-baseline',
   'letter-spacing',
   'word-spacing',
@@ -78,33 +92,72 @@ const attrs = new Set([
   'version',
 ]);
 
-/** Only passive, self-contained drawing primitives reach a browser image or hidden measuring SVG. */
-export function validateStickerSvg(source: string): void {
-  if (source.length > 10_000_000 || /<!DOCTYPE|<!ENTITY/i.test(source))
-    throw new Error('Use a self-contained SVG under 10 MB without document entities.');
+function embeddedPngPixels(value: string): number {
+  // Require a PNG signature and IHDR, then check dimensions before decoding compressed data.
+  const data = /^data:image\/png;base64,(iVBORw0KGgoAAAANSUhEUg[A-Za-z0-9+/]+={0,2})$/.exec(
+    value,
+  )?.[1];
+  if (!data || data.length < 44 || data.length % 4)
+    throw new Error('SVG images must be embedded PNGs. Embed linked graphics or export as PNG.');
+  const bytes = Uint8Array.from(atob(data.slice(0, 32)), (c) => c.charCodeAt(0));
+  const header = new DataView(bytes.buffer);
+  const pixels = header.getUint32(16) * header.getUint32(20);
+  if (!pixels) throw new Error('Invalid embedded PNG dimensions.');
+  return pixels;
+}
+
+/** Return the checked XML. Never pass the original document type to the browser. */
+export function validateStickerSvg(source: string) {
+  if (source.length > 10_000_000) throw new Error('Use an SVG under 10 MB.');
+  // Permit line wrapping and either XML quote style, but no internal subset or other DTD.
+  source = source.replace(
+    /<!DOCTYPE\s+svg\s+PUBLIC\s+("[^"]*"|'[^']*')\s+("[^"]*"|'[^']*')\s*>/,
+    (declaration, publicId: string, systemId: string) =>
+      publicId.slice(1, -1) === '-//W3C//DTD SVG 1.1//EN' &&
+      systemId.slice(1, -1) === 'http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd'
+        ? ''
+        : declaration,
+  );
+  if (/<!DOCTYPE|<!ENTITY/i.test(source))
+    throw new Error('Export a plain SVG without custom document types or entities.');
+  const images = new Set<string>();
   let elements = 0,
+    embeddedPixels = 0,
     root = '';
   const parser = new Parser(
     {
+      onprocessinginstruction(name) {
+        if (name !== '?xml') throw new Error('SVG processing instructions are not supported.');
+      },
       onopentag(name, attributes) {
         if (!elements++) root = name;
-        if (elements > 100_000 || !tags.has(name))
+        if (elements > 100_000 || (!tags.has(name) && !fontTags.has(name)))
           throw new Error(
             `Unsupported SVG element: ${name}. Export a plain SVG with text converted to paths, or use PNG.`,
           );
+        if (name === 'image') {
+          const urls = [attributes.href, attributes['xlink:href']].filter((v) => v !== undefined);
+          if (urls.length !== 1) throw new Error('Each SVG image needs one embedded PNG.');
+          embeddedPixels += embeddedPngPixels(urls[0]);
+          if (embeddedPixels > 24_000_000)
+            throw new Error('Reduce embedded PNGs to 24 megapixels in total.');
+          images.add(urls[0]);
+        }
         for (const [key, value] of Object.entries(attributes)) {
+          if (name === 'image' && (key === 'href' || key === 'xlink:href')) continue;
+          if (key.startsWith('xmlns')) {
+            if (namespaces.get(key) !== value) throw new Error('Invalid SVG namespace.');
+            continue;
+          }
+          if (key === 'class' || (fontTags.has(name) && fontAttrs.has(key))) continue;
+          if (name === 'g' && (key === 'ooo:slide' || key === 'ooo:id-list')) continue;
           if (!attrs.has(key))
             throw new Error(`Unsupported SVG attribute: ${key}. Export a plain SVG or use PNG.`);
-          if (key === 'xmlns' && value !== 'http://www.w3.org/2000/svg')
-            throw new Error('Invalid SVG namespace.');
-          if (key === 'xmlns:xlink' && value !== 'http://www.w3.org/1999/xlink')
-            throw new Error('Invalid SVG namespace.');
           const withoutInternalRefs = value.replace(/url\(\s*(['"]?)#[a-zA-Z_][\w.-]*\1\s*\)/g, '');
           if (
             /url|\\|@import|expression\s*\(|javascript:|data:|https?:|\/\//i.test(
               withoutInternalRefs,
-            ) &&
-            !key.startsWith('xmlns')
+            )
           )
             throw new Error('SVG external resources and executable styles are not supported.');
           if (
@@ -114,11 +167,8 @@ export function validateStickerSvg(source: string): void {
               .filter((v) => v.trim())
               .every((declaration) => {
                 const split = declaration.indexOf(':');
-                return (
-                  split > 0 &&
-                  attrs.has(declaration.slice(0, split).trim()) &&
-                  !['style', 'xmlns', 'xmlns:xlink'].includes(declaration.slice(0, split).trim())
-                );
+                const property = declaration.slice(0, split).trim();
+                return split > 0 && attrs.has(property) && property !== 'style';
               })
           )
             throw new Error('SVG contains unsupported styling. Export a plain SVG or use PNG.');
@@ -130,6 +180,7 @@ export function validateStickerSvg(source: string): void {
   parser.write(source);
   parser.end();
   if (root !== 'svg') throw new Error('Expected an SVG drawing.');
+  return { source, images };
 }
 
 function mmLength(value: string | null): number | undefined {
@@ -173,20 +224,50 @@ async function rasterize(
   }
 }
 
+// Office wraps a single page in a SlideGroup and can add an empty master slide.
+// Its invisible bounding rectangles extend beyond the page, so keep the declared size.
+function isOfficePage(root: SVGSVGElement): boolean {
+  if (!root.hasAttribute('xmlns:ooo')) return false;
+  if (root.querySelectorAll('g.Slide').length > 1)
+    throw new Error('This SVG contains multiple slides. Export each page as a separate SVG.');
+  return (
+    root.querySelectorAll(':scope > g.SlideGroup').length === 1 &&
+    Array.from(root.children).every(
+      (el) =>
+        el.matches('g.SlideGroup, defs, title, desc') ||
+        (el.localName === 'g' && !el.querySelector(':not(g)')),
+    )
+  );
+}
+
 export async function importStickerSvg(file: File, splitGroups = false): Promise<SvgArtwork[]> {
   if (file.size > 10_000_000) throw new Error('Use an SVG under 10 MB.');
-  const source = await file.text();
-  validateStickerSvg(source);
+  const { source, images } = validateStickerSvg(await file.text());
   const parsed = new DOMParser().parseFromString(source, 'image/svg+xml');
   if (parsed.querySelector('parsererror')) throw new Error('The SVG is not valid XML.');
   const root = parsed.documentElement as unknown as SVGSVGElement;
+  const wholePage = isOfficePage(root) || !splitGroups;
+  // SVG rendering can silently omit a corrupt graphic. Check each distinct PNG first.
+  for (const data of images) {
+    const image = new Image();
+    image.src = data;
+    try {
+      await image.decode();
+    } catch {
+      throw new Error('Could not read an embedded PNG. Re-export the SVG or use PNG.');
+    }
+  }
+  // Chromium uses installed fonts. Keep legacy font tables and CSS classes out of the editor DOM.
+  for (const node of parsed.querySelectorAll('font, font-face, glyph, missing-glyph'))
+    node.remove();
+  for (const node of parsed.querySelectorAll('[class]')) node.removeAttribute('class');
   const view = (root.getAttribute('viewBox') || '')
     .trim()
     .split(/[\s,]+/)
     .map(Number);
   const width = mmLength(root.getAttribute('width')) ?? (view[2] * 25.4) / 96,
     height = mmLength(root.getAttribute('height')) ?? (view[3] * 25.4) / 96;
-  if (!splitGroups) {
+  if (wholePage) {
     // Without a viewBox the drawing uses CSS pixels, even when the outer size is in millimeters.
     if (!root.hasAttribute('viewBox'))
       root.setAttribute('viewBox', `0 0 ${(width * 96) / 25.4} ${(height * 96) / 25.4}`);

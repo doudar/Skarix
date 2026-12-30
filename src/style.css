@@ -5738,6 +5738,14 @@ html[data-theme='dark'] .print-section.completed .print-section-status {
   width: 100%;
   font-size: 11px;
 }
+.artwork-import-error {
+  border-left: 3px solid #d45058;
+  padding: 8px 10px;
+  background: var(--surface-muted);
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.5;
+}
 .sticker-inputs label,
 .sticker-setup > label,
 .sticker-setup .sticker-dimensions label {

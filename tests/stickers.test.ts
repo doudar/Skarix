@@ -218,6 +218,55 @@ test('plain SVG accepts accessible paths and internal gradients but rejects scri
   ])
     assert.throws(() => validateStickerSvg(source));
 });
+const svg11 =
+  '<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">';
+test('Office SVG exports keep positioned text and embedded PNGs without loading a DTD', () => {
+  const png = createCanvas(2, 3).toDataURL('image/png');
+  const drawing = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+    xmlns:ooo="http://xml.openoffice.org/svg/export" xml:space="preserve">
+    <defs><font horiz-adv-x="2048">
+      <font-face units-per-em="2048" ascent="1800" descent="400"/>
+      <missing-glyph d="M0 0Z"/><glyph unicode="A" horiz-adv-x="900" d="M0 0Z"/>
+    </font><g ooo:slide="page" ooo:id-list="label"/></defs>
+    <g class="SlideGroup"><text><tspan x="1" y="2" textLength="30"
+      lengthAdjust="spacingAndGlyphs" style="white-space: pre">A A</tspan></text>
+      <image xlink:href="${png}"/><image href="${png}"/>
+    </g></svg>`;
+  const xml = '<?xml version="1.0" encoding="UTF-8"?>';
+  const checked = validateStickerSvg(xml + svg11 + drawing);
+  assert.equal(checked.source, xml + drawing);
+  assert.deepEqual([...checked.images], [png]);
+  const wrapped = svg11.replace('" "http', '"\n  "http').replaceAll('"', "'");
+  assert.equal(validateStickerSvg(wrapped + drawing).source, drawing);
+});
+test('Office metadata and PNG support do not enable external resources or active content', () => {
+  const png = createCanvas(1, 1).toDataURL('image/png');
+  for (const source of [
+    svg11.replace('www.w3.org', 'example.org') + '<svg/>',
+    svg11.replace('>', ' [<!ENTITY x "label">]>') + '<svg/>',
+    svg11 + '<!DOCTYPE svg><svg/>',
+    '<?xml-stylesheet href="external.css"?><svg/>',
+    '<svg xmlns:ooo="https://example.org"/>',
+    '<svg xmlns:xlink="https://example.org"/>',
+    '<svg><defs><font><glyph onload="bad()"/></font></defs></svg>',
+    '<svg><g class="SlideGroup"><script/></g></svg>',
+    '<svg><image/></svg>',
+    '<svg><image xlink:href="file:///a.png"/></svg>',
+    '<svg><image href="data:image/svg+xml;base64,PHN2Zy8+"/></svg>',
+    '<svg><image href="data:image/png;base64,PHN2Zy8+"/></svg>',
+    `<svg><image href="${png}" xlink:href="https://example.org/a.png"/></svg>`,
+    `<svg><image href="${png}" onerror="bad()"/></svg>`,
+    `<svg><path href="${png}"/></svg>`,
+  ])
+    assert.throws(() => validateStickerSvg(source), source);
+});
+test('PNG dimensions count against the SVG budget before decoding', () => {
+  const png = createCanvas(1, 1).toBuffer('image/png');
+  png.writeUInt32BE(4000, 16);
+  png.writeUInt32BE(4000, 20);
+  const image = `<image href="data:image/png;base64,${png.toString('base64')}"/>`;
+  assert.throws(() => validateStickerSvg(`<svg>${image}${image}</svg>`), /24 megapixels/);
+});
 test('fill preserves order, repeats selection, and does not append a sheet when full', () => {
   const p = fixture(),
     capacity = grid(stickerLayoutSettings(p.settings)).capacity;
