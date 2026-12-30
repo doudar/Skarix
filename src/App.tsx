@@ -1,5 +1,5 @@
 import { readLocalSetting } from './lib/storage';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { get } from './lib/storage';
 import {
   FolderOpen,
@@ -15,7 +15,8 @@ import {
 } from 'lucide-react';
 import StickerStudio from './components/StickerStudio';
 import AiDesignSettings from './components/AiDesignSettings';
-import UpdatesPanel from './components/UpdatesPanel';
+import UpdatesPanel, { INITIAL_UPDATE_STATE } from './components/UpdatesPanel';
+import UpdateCard, { UpdateNotice, type UpdateControls } from './components/UpdateCard';
 import { useAiDesignBridge } from './lib/use-ai-design';
 import {
   listRecentProjects,
@@ -48,16 +49,6 @@ function saveActiveRecent(id?: string) {
     localStorage.setItem('skarix-recent-active', JSON.stringify({ stickers: id }));
   } catch {}
 }
-const initialUpdate: UpdateState = {
-  currentVersion: __APP_VERSION__,
-  status: 'idle',
-  update: null,
-  changelog: __APP_CHANGELOG__,
-  lastChecked: null,
-  transferred: 0,
-  total: 0,
-  error: '',
-};
 
 export default function App() {
   useAiDesignBridge();
@@ -80,7 +71,10 @@ export default function App() {
   const [titleHost, setTitleHost] = useState<HTMLDivElement | null>(null);
   const [actionsHost, setActionsHost] = useState<HTMLDivElement | null>(null);
   const [printRequest, setPrintRequest] = useState(0);
-  const [update, setUpdate] = useState(initialUpdate);
+  const [update, setUpdate] = useState(INITIAL_UPDATE_STATE);
+  const [installing, setInstalling] = useState(false);
+  const [dismissedUpdate, setDismissedUpdate] = useState<string>();
+  const noticeKey = update.update?.latestVersion ?? 'offline';
   const activeId = useRef<string | undefined>(readActiveRecent());
   const input = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -106,18 +100,23 @@ export default function App() {
       ?.list()
       .then(setLibrary)
       .catch(() => {});
+  }, []);
+  const checkForUpdate = useEffectEvent(async (receive: (state: UpdateState) => void) => {
+    if (installing || !window.skarix?.releases) return;
+    try {
+      receive(await window.skarix.releases.check());
+    } catch {
+      receive({ ...update, error: 'Could not check for updates. Try again.' });
+    }
+  });
+  useEffect(() => {
     const api = window.skarix?.releases;
     if (!api) return;
     let active = true;
     const receive = (state: UpdateState) => {
       if (active) setUpdate(state);
     };
-    const check = () => {
-      void api
-        .check()
-        .then(receive)
-        .catch(() => {});
-    };
+    const check = () => void checkForUpdate(receive);
     const unsubscribe = api.onState(receive);
     check();
     // The main-process checker caches results and coalesces concurrent requests.
@@ -172,13 +171,58 @@ export default function App() {
     );
     setMessage('Project copy exported. Use CriProx to edit this legacy format.');
   }
-  async function updateAction(action: 'checkNow' | 'download' | 'cancel' | 'viewRelease') {
-    const api = window.skarix?.releases;
-    if (!api) return;
-    if (action === 'viewRelease') {
-      if (update.update) await api.open(update.update.releaseUrl);
-    } else setUpdate(await api[action]());
+  function showUpdates() {
+    setSettingsPage('Updates');
+    setSettings(true);
   }
+  // A background download must not block opening projects or editing the current draft.
+  const updateAction: UpdateControls['action'] = async (action) => {
+    const api = window.skarix?.releases;
+    if (!api || installing) return;
+    try {
+      if (action === 'viewRelease') {
+        if (update.update) await api.open(update.update.releaseUrl);
+      } else {
+        setDismissedUpdate(undefined);
+        setUpdate(await api[action]());
+      }
+    } catch {
+      const error =
+        action === 'viewRelease'
+          ? 'Could not open the release on GitHub.'
+          : 'Could not complete the update request. Try again.';
+      setUpdate((current) => ({ ...current, error }));
+    }
+  };
+  async function openInstaller() {
+    const api = window.skarix?.releases;
+    if (!api || installing || busy || studioBusy || update.status !== 'ready') return;
+    setInstalling(true);
+    try {
+      if (draft) await remember(draft);
+    } catch {
+      setUpdate((current) => ({
+        ...current,
+        error: 'Could not save your draft. Save your work and try again.',
+      }));
+      setInstalling(false);
+      return;
+    }
+    try {
+      setUpdate(await api.openInstaller());
+    } catch {
+      setUpdate((current) => ({ ...current, error: 'Could not start the update. Try again.' }));
+    } finally {
+      setInstalling(false);
+    }
+  }
+  const updateControls: UpdateControls = {
+    state: update,
+    action: updateAction,
+    openInstaller,
+    installBusy: installing,
+    installDisabled: busy || studioBusy,
+  };
   function home() {
     if (draft?.artwork.length)
       void remember(draft).catch(() =>
@@ -190,7 +234,7 @@ export default function App() {
   const controls = window.skarix?.windowControls;
   return (
     <div className="skarix-app">
-      <header className="skarix-header">
+      <header className="skarix-header" inert={installing}>
         <button
           className="skarix-brand"
           aria-label="Skarix Home"
@@ -219,19 +263,7 @@ export default function App() {
           </button>
         </nav>
         <div className="skarix-drag-space" />
-        {update.update && (
-          <button
-            className="skarix-update-notice"
-            aria-label={`Skarix ${update.update.latestVersion} is available. Open updates`}
-            onClick={() => {
-              setSettingsPage('Updates');
-              setSettings(true);
-            }}
-          >
-            <Download size={15} aria-hidden="true" />
-            <span>Update {update.update.latestVersion}</span>
-          </button>
-        )}
+        <UpdateNotice state={update} onClick={showUpdates} />
         <button className="icon-button" aria-label="Settings" onClick={() => setSettings(true)}>
           <Settings size={19} />
         </button>
@@ -258,7 +290,14 @@ export default function App() {
         </div>
       )}
       {view === 'home' && (
-        <main className="skarix-home">
+        <main className="skarix-home" inert={installing}>
+          {dismissedUpdate !== noticeKey && (
+            <UpdateCard
+              {...updateControls}
+              showNotes={showUpdates}
+              dismiss={() => setDismissedUpdate(noticeKey)}
+            />
+          )}
           <section className="skarix-hero">
             <div>
               <p className="eyebrow">FROM FIRST IDEA TO FINAL CUT</p>
@@ -429,6 +468,7 @@ export default function App() {
         actionsHost={actionsHost}
         request={request}
         onDraft={setDraft}
+        installing={installing}
         onBusyChange={setStudioBusy}
         onRemember={remember}
         onAiOpen={(fresh) => {
@@ -459,12 +499,16 @@ export default function App() {
         <dialog
           ref={dialog}
           className="modal wide skarix-settings"
-          onCancel={() => setSettings(false)}
+          onCancel={(event) => {
+            if (installing) event.preventDefault();
+            else setSettings(false);
+          }}
         >
           <div className="modal-heading">
             <h2>Settings</h2>
             <button
               aria-label="Close settings"
+              disabled={installing}
               className="icon-button"
               onClick={() => setSettings(false)}
             >
@@ -475,6 +519,7 @@ export default function App() {
             {['Appearance', 'AI design', 'Updates'].map((page) => (
               <button
                 key={page}
+                disabled={installing}
                 aria-current={settingsPage === page ? 'page' : undefined}
                 onClick={() => setSettingsPage(page)}
               >
@@ -502,21 +547,7 @@ export default function App() {
             </section>
           )}
           {settingsPage === 'AI design' && <AiDesignSettings />}
-          {settingsPage === 'Updates' && (
-            <UpdatesPanel
-              state={update}
-              action={(action) => void run(() => updateAction(action))}
-              openInstaller={() =>
-                void run(async () => {
-                  if (draft) await remember(draft);
-                  const state = await window.skarix?.releases?.openInstaller();
-                  if (state) setUpdate(state);
-                })
-              }
-              installBusy={busy}
-              installDisabled={busy}
-            />
-          )}
+          {settingsPage === 'Updates' && <UpdatesPanel {...updateControls} />}
         </dialog>
       )}
     </div>

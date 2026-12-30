@@ -229,11 +229,37 @@
   display: flex;
   justify-content: space-between;
 }
-.skarix-settings {
+.modal.skarix-settings {
   min-width: min(700px, 90vw);
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--text-primary);
 }
-.skarix-settings > section {
+.skarix-settings .modal-heading {
+  border-color: var(--border);
+}
+.skarix-settings > section,
+.skarix-settings > .updates-panel {
   padding: 24px;
+  max-width: none;
+}
+.skarix-settings .updates-panel > .hint,
+.skarix-settings .updates-panel .settings-page-heading p {
+  color: var(--text-secondary);
+}
+.skarix-settings .updates-panel .settings-page-heading {
+  margin-bottom: 4px;
+}
+.skarix-settings .updates-panel > [role='status'] {
+  margin-top: 12px;
+}
+.skarix-settings .update-card {
+  margin-top: 20px;
+}
+html[data-theme='dark']
+  .skarix-settings
+  :is(.settings-page-nav button[aria-current], .update-release-body a) {
+  color: #72dfbf;
 }
 .skarix-app > .sticker-studio {
   flex: 1;
@@ -301,4 +327,87 @@
   color: var(--text-primary);
   font-size: 12px;
   font-weight: 600;
+}
+.skarix-update-notice:hover {
+  background: var(--surface-soft);
+}
+.skarix-home > .update-card {
+  margin: -18px 0 28px;
+}
+.update-card {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  padding: 16px 18px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, #1e9c7c 32%, var(--border));
+  background: color-mix(in srgb, #37c9a3 9%, var(--surface));
+  color: var(--text-primary);
+}
+.update-card-icon {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #c4f1e3;
+  color: #125c4b;
+}
+.update-card:has([role='alert']) {
+  border-color: color-mix(in srgb, #e49553 50%, var(--border));
+  background: color-mix(in srgb, #ffae78 10%, var(--surface));
+}
+.update-card:has([role='alert']) .update-card-icon {
+  background: #ffe1cc;
+  color: #8b461a;
+}
+.update-card-copy {
+  flex: 1 1 250px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.update-card-copy strong {
+  font-size: 15px;
+  font-weight: 650;
+}
+.update-card-copy p {
+  color: var(--text-secondary);
+  margin-top: 2px;
+  font-size: 12px;
+}
+.update-card-copy progress {
+  display: block;
+  width: min(100%, 460px);
+  margin-top: 6px;
+  height: 8px;
+  accent-color: #197b64;
+}
+.update-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+.update-card-actions button {
+  font-size: 12px;
+}
+.update-card-actions .icon-button,
+.update-notes-link {
+  color: var(--text-secondary);
+}
+.update-notes-link {
+  padding: 8px 4px;
+  font-weight: 550;
+}
+.update-notes-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.skarix-app .updates-panel button.secondary:hover,
+.skarix-app .update-card button.secondary:hover {
+  background: var(--surface-soft);
+  border-color: var(--text-secondary);
 }

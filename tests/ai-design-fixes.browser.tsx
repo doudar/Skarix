@@ -396,6 +396,8 @@ export async function run() {
   let listener: ((state: UpdateState) => void) | undefined;
   let checks = 0;
   let downloads = 0;
+  let installs = 0;
+  let finishDownload: (state: UpdateState) => void;
   let unsubscribed = false;
   const available: UpdateState = {
     currentVersion: '0.19.0',
@@ -422,8 +424,19 @@ export async function run() {
     checks++;
     return available;
   };
+  const supported: UpdateState = {
+    ...available,
+    update: {
+      ...available.update!,
+      installerName: 'Skarix-0.20.0-win-x64.exe',
+      downloadSize: 1024,
+      canDownload: true,
+    },
+  };
+  const ready: UpdateState = { ...supported, status: 'ready' };
   window.skarix = {
     ...originalBridge,
+    platform: 'win32',
     releases: {
       check: checkRelease,
       checkNow: checkRelease,
@@ -436,10 +449,20 @@ export async function run() {
       },
       download: async () => {
         downloads++;
-        return available;
+        listener!({ ...supported, status: 'downloading', transferred: 512, total: 1024 });
+        return new Promise<UpdateState>((resolve) => {
+          finishDownload = resolve;
+        });
       },
-      cancel: async () => available,
-      openInstaller: async () => available,
+      cancel: async () => {
+        const cancelled: UpdateState = { ...supported, status: 'cancelled' };
+        finishDownload(cancelled);
+        return cancelled;
+      },
+      openInstaller: async () => {
+        installs++;
+        return { ...ready, error: 'Finish printing or cutting before installing the update.' };
+      },
       copyMacCommand: async () => {},
       openTerminal: async () => {},
       open: async () => {},
@@ -463,6 +486,46 @@ export async function run() {
     listener!({ ...available, status: 'up-to-date', update: null });
     await until(() => !notice());
     check(downloads === 0, 'Checking updates started a download');
+    document.querySelector<HTMLButtonElement>('[aria-label="Close settings"]')!.click();
+    const cardButton = (label: string, container = '.skarix-home') =>
+      Array.from(
+        document.querySelectorAll<HTMLButtonElement>(container + ' .update-card button'),
+      ).find((button) => button.textContent?.trim() === label && !button.disabled);
+    listener!(supported);
+    await until(
+      () =>
+        cardButton('Download update') && document.querySelector('.hero-actions .primary:enabled'),
+    );
+    cardButton('Download update')!.click();
+    await until(() => notice()?.textContent?.includes('50%') && cardButton('Cancel download'));
+    const editor = document.querySelector<HTMLButtonElement>('.hero-actions .primary')!;
+    check(!editor.disabled, 'A background download blocked the editor');
+    editor.click();
+    await until(() => !document.querySelector('.skarix-home'));
+    notice()!.click();
+    await until(() => cardButton('Cancel download', '.updates-panel'));
+    cardButton('Cancel download', '.updates-panel')!.click();
+    await until(() => cardButton('Retry download', '.updates-panel'));
+    cardButton('Retry download', '.updates-panel')!.click();
+    await until(() => downloads === 2 && notice()?.textContent?.includes('50%'));
+    finishDownload!(ready);
+    await until(
+      () =>
+        cardButton('Install update', '.updates-panel') && notice()?.textContent?.includes('ready'),
+    );
+    check(installs === 0, 'A verified download opened the installer automatically');
+    cardButton('Install update', '.updates-panel')!.click();
+    await until(
+      () =>
+        installs === 1 &&
+        document
+          .querySelector('.updates-panel [role="alert"]')
+          ?.textContent?.includes('Finish printing'),
+    );
+    check(
+      cardButton('Install update', '.updates-panel'),
+      'Blocked installation did not allow retry',
+    );
   } finally {
     updateRoot.unmount();
     window.skarix = originalBridge;

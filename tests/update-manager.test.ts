@@ -61,7 +61,7 @@ async function fixture(
     checks = 0,
     handoffs = 0;
   const states: UpdateState[] = [];
-  const manager = createUpdateManager({
+  const config: Parameters<typeof createUpdateManager>[0] = {
     currentVersion: '0.13.0',
     platform: 'win32',
     arch: 'x64',
@@ -91,9 +91,10 @@ async function fixture(
         opened = file;
         return '';
       }),
-  });
+  };
   return {
-    manager,
+    manager: createUpdateManager(config),
+    restart: () => createUpdateManager(config),
     directory,
     states,
     opened: () => opened,
@@ -204,6 +205,77 @@ test('modified installers are rejected when opened', async (t) => {
   await assert.rejects(readdir(f.directory));
 });
 
+test('a restart rechecks the cached file against fresh checksums before offering installation', async (t) => {
+  let downloads = 0,
+    manifests = 0;
+  let expected = hash;
+  const f = await fixture(t, {
+    request: (async (input) => {
+      if (String(input).includes('/releases/latest')) return new Response(JSON.stringify(release));
+      if (String(input).endsWith('SHA256SUMS.txt')) {
+        manifests++;
+        return new Response(`${expected}  ${name}\n`);
+      }
+      downloads++;
+      return new Response(bytes);
+    }) as typeof fetch,
+  });
+  await f.manager.check();
+  assert.equal(manifests, 0);
+  await f.manager.download();
+  const resumed = f.restart();
+  assert.equal((await resumed.check()).status, 'ready');
+  assert.equal(manifests, 2);
+  assert.equal(downloads, 1);
+  assert.equal(f.opened(), '');
+  await resumed.open();
+  assert.equal(f.opened(), path.join(f.directory, name));
+
+  expected = '0'.repeat(64);
+  const stale = f.restart();
+  assert.equal((await stale.check()).status, 'available');
+  await assert.rejects(stale.open());
+
+  expected = hash;
+  for (const data of [Buffer.alloc(bytes.length), Buffer.from('short')]) {
+    await writeFile(path.join(f.directory, name), data);
+    const changed = f.restart();
+    assert.equal((await changed.check()).status, 'available');
+    await assert.rejects(changed.open());
+  }
+  assert.equal(downloads, 1);
+  assert.equal(f.handoffs(), 1);
+});
+
+test('a changed GitHub digest invalidates the same-named download and rejects inconsistent checksums', async (t) => {
+  const manifest = `${hash}  ${name}\n`;
+  for (const changed of [0, 1]) {
+    const assets = [
+      { ...asset(name), digest: 'sha256:' + hash },
+      {
+        ...asset('SHA256SUMS.txt', manifest.length),
+        digest: 'sha256:' + createHash('sha256').update(manifest).digest('hex'),
+      },
+    ];
+    const f = await fixture(t, {
+      request: (async (input) => {
+        if (String(input).includes('/releases/latest'))
+          return new Response(JSON.stringify({ ...release, assets }));
+        return new Response(String(input).endsWith('SHA256SUMS.txt') ? manifest : bytes);
+      }) as typeof fetch,
+    });
+    await f.manager.check();
+    assert.equal((await f.manager.download()).status, 'ready');
+    assets[changed].digest = 'sha256:' + '0'.repeat(64);
+    assert.equal((await f.manager.check(true)).status, 'available');
+    await assert.rejects(f.manager.open());
+    assert.equal((await f.manager.download()).status, 'error');
+    assert.equal(f.opened(), '');
+    assets[changed].digest = 'malformed';
+    assert.equal((await f.manager.check(true)).update?.canDownload, false);
+  }
+});
+
 test('only a successful installer handoff requests closing the application', async (t) => {
   for (const result of [null, 'Launch failed', '']) {
     const f = await fixture(t, { openInstaller: async () => result });
@@ -246,6 +318,11 @@ test('failed checks report errors and can be retried', async (t) => {
   assert.equal(f.manager.snapshot().changelog[0].isInstalled, true);
   fail = false;
   assert.equal((await f.manager.check()).status, 'available');
+  fail = true;
+  const failed = await f.manager.check(true);
+  assert.equal(failed.status, 'available');
+  assert.match(failed.error, /Could not check/);
+  assert.equal(failed.update?.canDownload, true);
 });
 
 test('cancellation removes partial downloads and allows retry', async (t) => {
@@ -327,8 +404,12 @@ test('changelog remains available before checks and after download and connectio
   assert.equal(ready.changelog[0].isNew, true);
   offline = true;
   const failed = await f.manager.check(true);
-  assert.equal(failed.status, 'error');
+  assert.equal(failed.status, 'ready');
+  assert.match(failed.error, /Could not check/);
+  assert.equal(failed.lastChecked, ready.lastChecked);
   assert.deepEqual(failed.changelog, state.changelog);
+  await f.manager.open();
+  assert.equal(f.handoffs(), 1);
   const snapshot = f.manager.snapshot();
   snapshot.changelog[0].releaseHeading = 'Changed outside the manager';
   assert.notEqual(

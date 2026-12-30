@@ -76,7 +76,10 @@ function releaseAsset(asset, version) {
       url.pathname !== `/doudar/Skarix/releases/download/v${version}/${asset.name}`
     )
       return null;
-    return { name: asset.name, size: asset.size, url: url.href };
+    // Older assets may not have a digest. Never ignore a malformed published one.
+    const sha256 = /^sha256:([a-f0-9]{64})$/i.exec(asset.digest)?.[1].toLowerCase();
+    if (asset.digest != null && !sha256) return null;
+    return { id: asset.id, name: asset.name, size: asset.size, url: url.href, sha256 };
   } catch {
     return null;
   }

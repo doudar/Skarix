@@ -24,6 +24,15 @@ async function fileChecksum(file, expectedSize) {
   return hash.digest('hex');
 }
 
+function sameAsset(previous, next) {
+  return (
+    previous.id === next.id &&
+    previous.url === next.url &&
+    previous.size === next.size &&
+    previous.sha256 === next.sha256
+  );
+}
+
 // All URLs and local paths stay in the main process. The renderer can request actions only.
 function createUpdateManager({
   currentVersion,
@@ -50,13 +59,12 @@ function createUpdateManager({
     total: 0,
     error: '',
   };
-  let available,
+  let selectedRelease,
     checkedAt = 0,
     checkJob,
     downloadJob,
     controller,
-    readyFile,
-    readyHash,
+    ready,
     openJob;
   function publish(patch) {
     state = { ...state, ...patch };
@@ -69,21 +77,54 @@ function createUpdateManager({
       changelog: state.changelog.map((release) => ({ ...release })),
     };
   }
+  async function expectedChecksum({ installer, checksums }, signal) {
+    const sums = await fetchRelease(checksums.url, { signal });
+    if (!sums.ok || !sums.body) throw new Error('Could not download release checksums. Try again.');
+    const parts = [];
+    let sumSize = 0;
+    for await (const chunk of sums.body) {
+      sumSize += chunk.length;
+      if (sumSize > 1024 ** 2) throw new Error('The release checksum file is too large.');
+      parts.push(Buffer.from(chunk));
+    }
+    const manifest = Buffer.concat(parts);
+    if (
+      checksums.sha256 &&
+      crypto.createHash('sha256').update(manifest).digest('hex') !== checksums.sha256
+    )
+      throw new Error('The checksum file does not match the release.');
+    const expected = checksumFor(manifest.toString('utf8'), installer.name);
+    if (installer.sha256 && installer.sha256 !== expected)
+      throw new Error('The installer checksum does not match the release.');
+    return expected;
+  }
+  async function cachedInstaller(next) {
+    if (!next?.installer) return;
+    if (
+      ready &&
+      sameAsset(selectedRelease.installer, next.installer) &&
+      sameAsset(selectedRelease.checksums, next.checksums)
+    )
+      return ready;
+    // After a restart, trust only a complete file verified against the current release.
+    // Look for the file before requesting checksums so normal checks stay lightweight.
+    const file = path.join(directory, next.installer.name);
+    const hash = await fileChecksum(file, next.installer.size);
+    if (next.installer.sha256 && hash !== next.installer.sha256) return;
+    if (hash === (await expectedChecksum(next, AbortSignal.timeout(8000)))) return { file, hash };
+  }
   async function check(force = false) {
     if (downloadJob || openJob) return snapshot();
     if (checkJob) return checkJob;
     if (!force && checkedAt && Date.now() - checkedAt < 15 * 60 * 1000) return snapshot();
-    const previousReady = state.status === 'ready' && readyFile;
-    const previousName = available?.installer?.name;
     publish({ status: 'checking', error: '' });
     checkJob = (async () => {
       try {
-        const [nextAvailable, releases] = await Promise.all([
+        const [available, releases] = await Promise.all([
           findAvailableRelease(currentVersion, fetchRelease, platform, arch),
           // A history failure must not prevent checking or downloading updates.
           findReleaseHistory(currentVersion, fetchRelease).catch(() => []),
         ]);
-        available = nextAvailable;
         const latest = available
           ? [
               {
@@ -95,7 +136,6 @@ function createUpdateManager({
             ]
           : [];
         for (const release of [...releases, ...latest]) history.set(release.version, release);
-        checkedAt = Date.now();
         const update = available
           ? {
               currentVersion: available.currentVersion,
@@ -113,19 +153,22 @@ function createUpdateManager({
               canDownload: Boolean(available.installer && available.checksums),
             }
           : null;
-        const keepReady = previousReady && previousName === available?.installer?.name;
-        if (!keepReady) readyFile = readyHash = undefined;
+        const changelog = mergeReleaseHistory(currentVersion, [...history.values()]);
+        // An absent, unreadable or unverifiable cache must not block a fresh download.
+        ready = await cachedInstaller(available).catch(() => undefined);
+        selectedRelease = available;
+        checkedAt = Date.now();
         publish({
-          status: keepReady ? 'ready' : available ? 'available' : 'up-to-date',
+          status: ready ? 'ready' : available ? 'available' : 'up-to-date',
           update,
-          changelog: mergeReleaseHistory(currentVersion, [...history.values()]),
+          changelog,
           lastChecked: new Date(checkedAt).toISOString(),
           transferred: 0,
           total: 0,
         });
       } catch {
         publish({
-          status: 'error',
+          status: ready ? 'ready' : selectedRelease ? 'available' : 'error',
           error: 'Could not check for updates. Check your connection and try again.',
         });
       }
@@ -141,13 +184,13 @@ function createUpdateManager({
     if (downloadJob) return downloadJob;
     if (checkJob) return snapshot();
     if (state.status === 'ready') return snapshot();
-    if (!available?.installer || !available?.checksums)
+    if (!selectedRelease?.installer || !selectedRelease?.checksums)
       throw new Error(
         'No verified installer is available for this platform. View the release for manual downloads.',
       );
     controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(30 * 60 * 1000)]);
-    const { installer, checksums } = available;
+    const { installer } = selectedRelease;
     publish({ status: 'downloading', error: '', transferred: 0, total: installer.size });
     downloadJob = (async () => {
       let file;
@@ -157,17 +200,7 @@ function createUpdateManager({
         await fs.mkdir(directory, { recursive: true });
         file = path.join(directory, installer.name);
         const partial = `${file}.partial`;
-        const sums = await fetchRelease(checksums.url, { signal });
-        if (!sums.ok || !sums.body)
-          throw new Error('Could not download release checksums. Try again.');
-        const parts = [];
-        let sumSize = 0;
-        for await (const chunk of sums.body) {
-          sumSize += chunk.length;
-          if (sumSize > 1024 ** 2) throw new Error('The release checksum file is too large.');
-          parts.push(Buffer.from(chunk));
-        }
-        const expected = checksumFor(Buffer.concat(parts).toString('utf8'), installer.name);
+        const expected = await expectedChecksum(selectedRelease, signal);
         const response = await fetchRelease(installer.url, { signal });
         if (!response.ok || !response.body)
           throw new Error('Could not download the installer. Try again.');
@@ -201,11 +234,10 @@ function createUpdateManager({
         if (platform === 'linux') await fs.chmod(partial, 0o700);
         await fs.rename(partial, file);
         signal.throwIfAborted();
-        readyFile = file;
-        readyHash = expected;
+        ready = { file, hash: expected };
         publish({ status: 'ready' });
       } catch (error) {
-        readyFile = readyHash = undefined;
+        ready = undefined;
         await fs.rm(directory, { recursive: true, force: true }).catch(() => {});
         publish({
           status: controller.signal.aborted ? 'cancelled' : 'error',
@@ -232,16 +264,16 @@ function createUpdateManager({
   }
   async function open() {
     if (openJob) return openJob;
-    if (state.status !== 'ready' || !readyFile)
+    if (state.status !== 'ready' || !ready)
       throw new Error('Download and verify an installer first.');
     openJob = (async () => {
       // Recheck the on-disk bytes immediately before handing the file to the OS.
       let verified = false;
       try {
-        verified = (await fileChecksum(readyFile, available.installer.size)) === readyHash;
+        verified = (await fileChecksum(ready.file, selectedRelease.installer.size)) === ready.hash;
       } catch {}
       if (!verified) {
-        readyFile = readyHash = undefined;
+        ready = undefined;
         await fs.rm(directory, { recursive: true, force: true }).catch(() => {});
         publish({
           status: 'error',
@@ -250,7 +282,7 @@ function createUpdateManager({
         return snapshot();
       }
       try {
-        const error = await openInstaller(readyFile);
+        const error = await openInstaller(ready.file);
         if (error) throw new Error(error);
         publish({ error: '' });
         if (error !== null) onInstallerOpened();

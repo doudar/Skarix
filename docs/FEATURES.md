@@ -65,7 +65,7 @@ Optional MCP access defaults off, remembers Start/Stop across sessions, and auto
 
 Closing the design window stops AI access and removes its local connection record without clearing the saved enabled preference. Window-close and application-quit requests wait for cleanup before exit. Windows and Linux exit after the last window closes; macOS retains its normal application lifecycle until Quit. Application quit also waits for the cutter helper to exit, with a three-second fallback termination after disconnect. A separately launched MCP client owns its own relay process.
 
-Settings includes light/dark appearance, AI access and updates. Updates validate release origins and installer checksums from **doudar/Skarix**. Existing CriProx-named assets in that repository remain recognizable.
+Settings includes light/dark appearance, AI access and updates.
 
 The macOS release workflow requires Developer ID signing and Apple notarization, and verifies the app inside the finished installer before publishing. This gives macOS a signed app identity for Bluetooth permissions and Keychain access across releases. Existing unsigned installers are not changed; local and branch-preview builds remain unsigned. Maintainers must configure the release secrets described in [Installation](INSTALLATION.md). Packaged Bluetooth and Keychain behavior still require hardware validation.
 
@@ -79,8 +79,12 @@ The Aurora logo appears throughout the app, README and website. **Meet Skarix** 
 
 Text on a closed path wraps across the 0%/100% position, keeping letters visible as they cross the start of a circle or polygon. Artwork outside the canvas or cut outline is still clipped.
 
-The desktop app checks GitHub for newer stable releases at startup and every 15 minutes, and refreshes its cached check when you return to the app. When an update is available, an **Update [version]** button appears in the header and opens **Settings → Updates** for release notes and download options. You can also use **Check now** there. Downloads and installation remain manual.
-
 The app and built-in MCP server use Skarix names, including exported project files and client configuration. Existing projects, drafts, and settings remain readable through migration support. Original upstream attribution is retained.
 
 AI clients can preflight numeric design limits, inspect editor state during human edits, and explicitly save/cancel the identified draft with confirmation. Mutation guards remain in place; read-only inspection sees the last saved project.
+
+## Software updates
+
+When a new stable version is available, **Home** shows the installed version, download size and a link to release notes. Choose **Download update** and keep working. The header shows progress in the editor and opens **Settings → Updates** to cancel, retry or install. You choose when to start the installer. Finish any active print, cut or artwork edit first.
+
+Skarix checks installer sizes and SHA-256 checksums from **doudar/Skarix**. A completed download can be reused after restarting once Skarix verifies it against the current release. Older installers named CriProx in the same repository are still recognized. See [installation and updates](INSTALLATION.md#updates-and-offline-work) for platform instructions.
