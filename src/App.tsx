@@ -136,7 +136,8 @@ export default function App() {
     try {
       items = await rememberRecentProject(project, 'stickers', id);
     } catch (error) {
-      // Protect the outgoing draft. Once a new file is open, its recent copy is optional.
+      // A snapshot of the outgoing draft must succeed or get explicit confirmation.
+      // A missing recent copy of the incoming project should never block opening it.
       if (!fresh) throw error;
       activeId.current = undefined;
       saveActiveRecent();

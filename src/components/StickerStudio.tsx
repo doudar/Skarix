@@ -300,13 +300,11 @@ export default function StickerStudio({
     if (!loaded || busy || !request || request.sequence === handledRequest.current) return;
     handledRequest.current = request.sequence;
     void run('Opening sticker project…', async () => {
-      if (
-        !(await applyStickerProject(
-          request.project ?? newStickerProject(),
-          request.recentId ?? true,
-        ))
-      )
-        return;
+      const opened = await applyStickerProject(
+        request.project ?? newStickerProject(),
+        request.recentId ?? true,
+      );
+      if (!opened) return;
       setDesigner(undefined);
       setView('edit');
     });
@@ -585,13 +583,14 @@ export default function StickerStudio({
           return false;
       }
     }
+    // Settle the incoming recent ID before the new draft becomes visible to autosave or AI.
+    await onRemember?.(next, recent);
     commit(next);
     setSelectedSticker(-1);
     setProfile(captured);
     setSelected(next.artwork[0]?.id || '');
     setPage(0);
     setMessage('Opened local sticker file, including its artwork and any verified capture.');
-    await onRemember?.(next, recent);
     return true;
   }
   async function saveFile() {
