@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.22.0](https://github.com/doudar/Skarix/compare/v0.21.2...v0.22.0) (2026-12-30)
+
+
+### Features
+
+* turn transparent artwork into custom-shaped stickers ([d614d3e](https://github.com/doudar/Skarix/commit/d614d3eaf5d3e4eeeb78f624309b00d2c0953262))
+* turn transparent artwork into custom-shaped stickers ([945c85d](https://github.com/doudar/Skarix/commit/945c85d0429b82001256a6fadee9408983e5d6be))
+
+
+### Bug Fixes
+
+* import LibreOffice SVG labels and show errors beside the artwork buttons ([a59d6bc](https://github.com/doudar/Skarix/commit/a59d6bcc1a4cac8e7446ad2c8ba283bf7b745d99))
+* import LibreOffice SVG labels and show errors beside the artwork buttons ([fc3593a](https://github.com/doudar/Skarix/commit/fc3593af83dca721c6fe11e902ba5f483f15714a))
+
 ## [0.21.2](https://github.com/doudar/Skarix/compare/v0.21.1...v0.21.2) (2026-11-07)
 
 
