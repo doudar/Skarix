@@ -2,6 +2,7 @@
 const fs = require('fs'),
   path = require('path'),
   snappy = require('snappyjs');
+const { isSupportedApplicationVersion } = require('./versions.cjs');
 
 function vi(b, p) {
   let n = 0,
@@ -172,10 +173,8 @@ async function getMachineKey(
   const model = require('./bifrost-device.cjs').bifrostMachine(machine);
   if (!authorized)
     throw Error('Authorize use of the signed-in Design Space session before connecting.');
-  if (applicationVersion !== '10.8.81')
-    throw Error(
-      'Authenticated connections currently require the inspected Design Space 10.8.81 build.',
-    );
+  if (!isSupportedApplicationVersion(applicationVersion))
+    throw Error('Authenticated connections require an inspected version of Design Space.');
   if (!profile) throw Error('Your home directory is unavailable.');
   let session;
   try {

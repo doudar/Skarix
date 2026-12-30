@@ -45,6 +45,12 @@ In the designer, change **Cut border** to automatically fit the cut around visib
 
 Drag numeric fields left or right to decrease or increase values, or click and type an exact value. Review the pink cut preview before saving to the sheet.
 
+## Before connecting a cutter
+
+Skarix generates the artwork, print PDF and matching contours. Direct control also requires the installed Design Space engine (Bifrost) and device helper (DeviceIO). On Windows and macOS, Skarix checks the four engine files against verified sets regardless of the app or installer version. For setup and troubleshooting, see [Design Space compatibility](INSTALLATION.md#design-space-compatibility-for-direct-cutting).
+
+Quit Design Space before connecting in Skarix. After an update, select the same cutter model and use the same Windows or macOS account so Skarix can try your saved key. The cutter must authenticate on every connection.
+
 ## Joy 2 on Windows
 
 In **Design studio → Sheet setup**, choose **Joy 2**. Direct control requires the Windows desktop app and Bluetooth LE. For first-time setup, follow the Design Space prompts, then close Design Space before connecting in Skarix. Both workflows are experimental and still need hardware testing in Skarix. Start with a small design. See the [Joy 2 quick start guide](https://help.cricut.com/hc/en-us/articles/36545520180887-Cricut-Joy-2-Quick-Start-Guide).
@@ -71,7 +77,7 @@ Print on a full page and cut one numbered half at a time. Use a **4.5 × 12 inch
 
 ## Direct Explore 5 cutting
 
-The native controller supports Explore 5 over Windows USB/BLE and macOS BLE. macOS Bluetooth cutting has been physically tested. On Windows, USB is preferred and Bluetooth remains experimental. Other machine guides do not imply direct device support.
+The native controller supports Explore 5 over Windows USB/BLE and macOS BLE. On Windows, USB is preferred and Bluetooth remains experimental. On macOS, direct control is limited to Explore 5 over Bluetooth LE. Physical testing on Mac used the engine from Design Space 10.8.81. The newer engine still needs hardware testing.
 
 Choose the exact model in **Cutting method**. Model labels are platform-independent; the native Cricut provider uses inspected components from the installed Design Space app on Windows or macOS. Maker 5 now has experimental direct connection and registered cutting through its own runtime factory and machine-family key. It requires a Maker 5 material profile imported from Design Space or created in Manage materials. Explore 5 presets cannot be reused as Maker 5 presets automatically. Maker 5 has not been physically tested.
 

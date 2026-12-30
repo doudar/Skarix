@@ -10,6 +10,7 @@ const { createHash } = require('node:crypto');
 const { brotliDecompressSync } = require('node:zlib');
 const { pathToFileURL } = require('node:url');
 const { findCricutInstallation } = require('../cricut-installation.cjs');
+const { CLIENT_VERSIONS } = require('./versions.cjs');
 
 const VERIFIED_FILES = {
   'design-space-app/chunk-TO5TFYMB.js':
@@ -31,6 +32,66 @@ const UPDATED_FILES = {
     '3e7d5ae2b6c3afbf45f9f398bcf96c8ae9a29a9a7de987e8e26f2976f770af57',
 };
 
+const BIFROST_45_FILES = {
+  'design-space-app/chunk-DFowBT-7.js':
+    'cf04486262370d39bba97cb12ae7f574ed27d3dc96f404bb89b7bbeba02f425d',
+  'design-space-app/chunk-CUFXHXs0.js':
+    'ab4f588d621074329a70ce73a336b41998c7651b7014ffcfd347dd297d1c8170',
+  'design-space-app/chunk-CB8wB5og.js':
+    'b90e862ac40e77e5b76b1b0a33c6571b80265fb41e75707a67c91870ba110907',
+  'static-asset/wasm/Bifrost.wasm.br':
+    '91201e9381c17a054df21282f67cb9e1f3ff92c6dcf113d39752afbadc3024dd',
+};
+
+// Each wrapper and its imports belong to one pinned component set. Only these
+// local constants determine the loader, never a path or expression from the archive.
+const builds = [
+  {
+    clientVersion: CLIENT_VERSIONS.bifrost45,
+    manifest: BIFROST_45_FILES,
+    entry: 'chunk-DFowBT-7.js',
+    start: 'function ru(s){return typeof ArrayBuffer',
+    end: 'var ve;var Dt;var Dr;var bI;var RI;var II;',
+    imports: [
+      "import {n as zu$1,t as Ku$1} from './chunk-CUFXHXs0.js';",
+      "import {n as B,t as A} from './chunk-CB8wB5og.js';",
+    ],
+    wrapper: 'new ap(zu$1, Ku$1)',
+    parts: 'jO, YO, $O, XO, KO, VO',
+    initialize: 'GO(api, {wasmNapi: wrapper}); WO(api, {wasmNapi: wrapper});',
+  },
+  {
+    clientVersion: CLIENT_VERSIONS.bifrost36,
+    manifest: UPDATED_FILES,
+    entry: 'chunk-KEEGO4M6.js',
+    start: 'function M_(',
+    end: 'var At,qi,uo',
+    imports: [
+      "import {l as Zb,m as Jb} from './chunk-2ZBRDBX3.js';",
+      "import {a as G,b as re} from './chunk-IN2AQKOL.js';",
+      "import * as Od from 'node:buffer';",
+    ],
+    wrapper: 'new zT(Zb, Jb)',
+    parts: 'rL, nL, oL, sL, cL, tL',
+    initialize: 'iL(api, {wasmNapi: wrapper}); aL(api, {wasmNapi: wrapper});',
+  },
+  {
+    // Original 43.2.0 installation. Offline probes only.
+    clientVersion: null,
+    manifest: VERIFIED_FILES,
+    entry: 'chunk-TO5TFYMB.js',
+    start: 'function v_(',
+    end: 'var Ut,Ji',
+    imports: [
+      "import {l as Mb,m as wb} from './chunk-2ZBRDBX3.js';",
+      "import {a as j,b as oe} from './chunk-IN2AQKOL.js';",
+      "import * as fd from 'node:buffer';",
+    ],
+    wrapper: 'new wT(Mb, wb)',
+    parts: 'kw, Uw, Hw, Vw, jw, Bw',
+    initialize: 'Fw(api, {wasmNapi: wrapper}); Gw(api, {wasmNapi: wrapper});',
+  },
+];
 async function readVerifiedRuntime(archive) {
   const handle = await fs.open(archive, 'r');
   try {
@@ -52,10 +113,12 @@ async function readVerifiedRuntime(archive) {
     const base = 8 + header.readUInt32LE(4),
       total = (await handle.stat()).size;
     const result = {};
-    const manifest = index.files?.['design-space-app']?.files?.['chunk-KEEGO4M6.js']
-      ? UPDATED_FILES
-      : VERIFIED_FILES;
-    for (const [name, expected] of Object.entries(manifest)) {
+    const build = builds.find(({ entry }) => index.files?.['design-space-app']?.files?.[entry]);
+    if (!build)
+      throw Error(
+        'Unverified Design Space engine. Update Skarix for this version of Design Space.',
+      );
+    for (const [name, expected] of Object.entries(build.manifest)) {
       const entry = name.split('/').reduce((node, part) => node?.files?.[part], index);
       const offset = base + Number(entry?.offset),
         size = entry?.size;
@@ -71,7 +134,7 @@ async function readVerifiedRuntime(archive) {
       const bytes = await read(size, offset);
       if (createHash('sha256').update(bytes).digest('hex') !== expected)
         throw new Error(
-          `Unverified Cricut runtime component: ${name}. Re-inspect this build before executing it.`,
+          `Unverified Cricut runtime component: ${name}. Check for a Skarix update before connecting.`,
         );
       result[name] = bytes;
     }
@@ -81,54 +144,41 @@ async function readVerifiedRuntime(archive) {
   }
 }
 
+async function verifiedInstallation(installation) {
+  if (!['win32', 'darwin'].includes(installation?.platform) || !installation.archivePath)
+    throw Error(
+      'Direct cutting requires an inspected Design Space installation on Windows or macOS.',
+    );
+  // The app and its Electron host can both change without changing the cutter engine.
+  // Authenticate all components as a single set on either platform before using them.
+  const files = await readVerifiedRuntime(installation.archivePath);
+  const build = builds.find(({ entry }) => files[`design-space-app/${entry}`]);
+  return { files, build };
+}
 async function loadInstalledRuntime() {
   const installation = await findCricutInstallation();
-  if (
-    !installation ||
-    (installation.platform === 'darwin'
-      ? installation.applicationVersion !== '10.8.81'
-      : installation.version !== '43.2.0')
-  )
-    throw new Error(
-      'Unverified Design Space installation. Direct connection requires the inspected 10.8.81 build.',
-    );
-  const files = await readVerifiedRuntime(installation.archivePath);
-  const updated = !!files['design-space-app/chunk-KEEGO4M6.js'];
-  const source =
-    files[
-      updated ? 'design-space-app/chunk-KEEGO4M6.js' : 'design-space-app/chunk-TO5TFYMB.js'
-    ].toString('utf8');
-  const start = source.indexOf(updated ? 'function M_(' : 'function v_('),
-    end = source.indexOf(updated ? 'var At,qi,uo' : 'var Ut,Ji');
+  const { files, build } = await verifiedInstallation(installation);
+  const source = files[`design-space-app/${build.entry}`].toString('utf8');
+  const start = source.indexOf(build.start),
+    end = source.indexOf(build.end, start);
   if (start < 0 || end <= start) throw new Error('Cannot isolate the inspected WASM wrapper');
   const scratchParent = path.resolve(os.tmpdir());
   const scratch = await fs.mkdtemp(path.join(scratchParent, 'skarix-cutter-runtime-'));
   try {
     await fs.writeFile(path.join(scratch, 'package.json'), '{"type":"module"}');
-    for (const name of ['chunk-2ZBRDBX3.js', 'chunk-IN2AQKOL.js'])
-      await fs.writeFile(path.join(scratch, name), files[`design-space-app/${name}`]);
+    for (const [name, bytes] of Object.entries(files))
+      if (name.endsWith('.js') && name !== `design-space-app/${build.entry}`)
+        await fs.writeFile(path.join(scratch, path.basename(name)), bytes);
     const loader = [
-      updated
-        ? "import {l as Zb,m as Jb} from './chunk-2ZBRDBX3.js';"
-        : "import {l as Mb,m as wb} from './chunk-2ZBRDBX3.js';",
-      updated
-        ? "import {a as G,b as re} from './chunk-IN2AQKOL.js';"
-        : "import {a as j,b as oe} from './chunk-IN2AQKOL.js';",
-      updated ? "import * as Od from 'node:buffer';" : "import * as fd from 'node:buffer';",
+      ...build.imports,
       source.slice(start, end),
       'export async function load(bytes) {',
-      updated
-        ? '  const wrapper = new zT(Zb, Jb), imports = {};'
-        : '  const wrapper = new wT(Mb, wb), imports = {};',
-      updated
-        ? '  for (const part of [wrapper.exports, rL, nL, oL, sL, cL, tL])'
-        : '  for (const part of [wrapper.exports, kw, Uw, Hw, Vw, jw, Bw])',
+      `  const wrapper = ${build.wrapper}, imports = {};`,
+      `  for (const part of [wrapper.exports, ${build.parts}])`,
       '    for (const [name, values] of Object.entries(part)) imports[name] = {...imports[name], ...values};',
       '  const {instance} = await WebAssembly.instantiate(bytes, imports);',
       '  const api = wrapper.init(instance);',
-      updated
-        ? '  iL(api, {wasmNapi: wrapper}); aL(api, {wasmNapi: wrapper});'
-        : '  Fw(api, {wasmNapi: wrapper}); Gw(api, {wasmNapi: wrapper});',
+      build.initialize,
       '  return api;',
       '}',
     ].join('\n');
@@ -139,7 +189,7 @@ async function loadInstalledRuntime() {
     });
     return {
       installation,
-      applicationVersion: updated ? '10.8.81' : null,
+      applicationVersion: build.clientVersion,
       api: await module.load(wasm),
     };
   } finally {
@@ -153,4 +203,4 @@ async function loadInstalledRuntime() {
   }
 }
 
-module.exports = { loadInstalledRuntime, readVerifiedRuntime };
+module.exports = { loadInstalledRuntime, readVerifiedRuntime, verifiedInstallation };

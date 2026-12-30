@@ -1,5 +1,6 @@
 const timers = require('node:timers/promises');
 const { getMachineKey } = require('./session-key.cjs');
+const { isSupportedApplicationVersion } = require('./versions.cjs');
 
 async function connectionKey(
   applicationVersion,
@@ -13,10 +14,8 @@ async function connectionKey(
   } = {},
 ) {
   if (authorized !== true) throw Error('Authorize the cutter connection first.');
-  if (applicationVersion !== '10.8.81')
-    throw Error(
-      'Authenticated connections currently require the inspected Design Space 10.8.81 build.',
-    );
+  if (!isSupportedApplicationVersion(applicationVersion))
+    throw Error('Authenticated connections require an inspected version of Design Space.');
   const saved = fresh ? null : await store.load(applicationVersion);
   if (!saved && savedOnly)
     throw Error(

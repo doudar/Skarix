@@ -20,10 +20,15 @@ test('model keys remain isolated across saving, reloading and forgetting', async
   });
   await store.save(version, 'explore-key');
   await store.save(version, 'maker-key', 'maker-5');
+  assert.equal(await store.has(), true);
+  assert.equal(await store.has('maker-5'), true);
+  assert.equal(await store.has('joy-2'), false);
   assert.equal(await store.load(version), 'explore-key');
   assert.equal(await store.load(version, 'maker-5'), 'maker-key');
   assert.equal(await store.load(version, 'joy-2'), null);
   await store.clear('maker-5');
+  assert.equal(await store.has('maker-5'), false);
+  assert.equal(await store.has('explore-5'), true);
   assert.equal(await store.load(version, 'maker-5'), null);
   assert.equal(await store.load(version), 'explore-key');
   await assert.rejects(store.save(version, 'key', '../escape'));
@@ -68,6 +73,66 @@ test('protected cutter key persists as ciphertext, survives a new store, and can
   await reopened.clear();
 });
 
+test('supported Design Space upgrades and rollbacks reuse saved keys only after machine verification', async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'skarix-key-update-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const options = { directory: () => dir, platform: 'win32', safeStorage: encryption() };
+  const updated = '10.16.114';
+  for (const [saved, current] of [
+    [version, updated],
+    [updated, version],
+  ]) {
+    if (saved === version) {
+      // An existing Explore 5 file created before multi-version support.
+      const legacy = {
+        schema: 1,
+        machine: 'explore-5',
+        applicationVersion: saved,
+        key: 'synthetic',
+      };
+      await writeFile(
+        path.join(dir, 'cutter-key.bin'),
+        await options.safeStorage.encryptStringAsync(JSON.stringify(legacy)),
+      );
+    } else await createProtectedKeyStore(options).save(saved, 'synthetic');
+    const store = createProtectedKeyStore(options);
+    assert.equal(await store.has(), true);
+    assert.equal(await store.load(current, 'joy-2'), null);
+    assert.equal(await store.load('10.16.115'), null);
+    const connect = () =>
+      connectionKey(current, {
+        authorized: true,
+        savedOnly: true,
+        store,
+        fetchKey: () => assert.fail('saved-only attempts must never contact the account service'),
+      });
+    const events: string[] = [];
+    let verified = true;
+    const device = {
+      handshakeSkill: {
+        establishEncryption: async (key: string) => {
+          assert.equal(key, 'synthetic');
+          events.push('handshake');
+        },
+        isConnectionEncrypted: async () => {
+          events.push('verify');
+          return verified;
+        },
+      },
+    };
+    const record = await connect();
+    assert.equal(record.cached, true);
+    assert.equal(await authenticateWithKey(device, record, store, current), true);
+    assert.deepEqual(events, ['handshake', 'verify']);
+    verified = false;
+    await assert.rejects(authenticateWithKey(device, await connect(), store, current), {
+      code: 'RETRY_FRESH_KEY',
+    });
+    assert.equal(await store.load(saved), null);
+    await assert.rejects(connect(), /Open Design Space/);
+  }
+});
+
 test('unavailable protection, corrupt files, foreign users and wrong scopes never return a key', async (t) => {
   const dir = await mkdtemp(path.join(tmpdir(), 'skarix-key-test-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -86,11 +151,11 @@ test('unavailable protection, corrupt files, foreign users and wrong scopes neve
   await assert.rejects(unavailable.save(version, 'key'), /unavailable/);
   assert.deepEqual(await readdir(dir), []);
   await store.save(version, 'key');
+  assert.equal(await unavailable.has(), false);
   assert.equal(await unavailable.load(version), null);
-  assert.equal(
-    await createProtectedKeyStore({ ...options, safeStorage: encryption() }).load(version),
-    null,
-  );
+  const foreign = createProtectedKeyStore({ ...options, safeStorage: encryption() });
+  assert.equal(await foreign.has(), false);
+  assert.equal(await foreign.load(version), null);
   assert.equal(
     await createProtectedKeyStore({ ...options, platform: 'linux' }).load(version),
     null,
@@ -105,8 +170,11 @@ test('unavailable protection, corrupt files, foreign users and wrong scopes neve
       await safeStorage.encryptStringAsync(JSON.stringify(record)),
     );
     assert.equal(await store.load(version), null);
+    assert.equal(await store.load('10.16.114'), null);
+    assert.equal(await store.has(), false);
   }
   await writeFile(path.join(dir, 'cutter-key.bin'), 'corrupt');
+  assert.equal(await store.has(), false);
   assert.equal(await store.load(version), null);
 });
 

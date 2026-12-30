@@ -1,6 +1,7 @@
 const { spawn } = require('node:child_process');
 const timers = require('node:timers/promises');
 const { findCricutInstallation } = require('../cricut-installation.cjs');
+const { verifiedInstallation } = require('./runtime.cjs');
 const { message, scalar, fields, one, frame, FrameReader } = require('./wire.cjs');
 
 // This client deliberately has no transport-create/connect/send-to-device operation.
@@ -230,12 +231,7 @@ class DiscoverySession {
 async function discoverCricutDevices({ bluetooth = false, installation, sessionOptions } = {}) {
   const installed = installation ?? (await findCricutInstallation());
   if (!installed?.bridgeInstalled) throw new Error('Cricut DeviceIO is not installed');
-  if (
-    installed.platform === 'darwin'
-      ? installed.applicationVersion !== '10.8.81'
-      : installed.version !== '43.2.0'
-  )
-    throw new Error('DeviceIO diagnostics require the inspected Design Space build.');
+  await verifiedInstallation(installed);
   const executable = installed.bridgeExecutable;
   const session = new DiscoverySession(executable, sessionOptions);
   try {

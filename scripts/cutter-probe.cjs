@@ -6,14 +6,16 @@ async function main() {
   const args = new Set(process.argv.slice(2));
   if ([...args].some((arg) => !['--usb', '--bluetooth'].includes(arg)))
     throw new Error('Usage: npm run cutter:probe -- [--usb] [--bluetooth]');
-  const { installation, api } = await loadInstalledRuntime();
+  const { installation, applicationVersion, api } = await loadInstalledRuntime();
   const { Bifrost: B, Runtime: R } = api;
   const methods = (type) =>
     Object.getOwnPropertyNames(type.prototype).filter(
       (name) => !['constructor', 'toString'].includes(name),
     );
   const report = {
-    designSpaceVersion: installation.version,
+    designSpaceVersion: installation.applicationVersion,
+    engineClientVersion: applicationVersion,
+    installationMarker: installation.version,
     runtimeVersion: B.BifrostInfo.version,
     mode: 'offline engine with in-memory transport',
     model: {

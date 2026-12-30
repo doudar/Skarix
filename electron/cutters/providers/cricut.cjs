@@ -8,7 +8,6 @@ module.exports = Object.freeze({
     return platform === 'darwin' ? (machine.id === 'explore-5' ? ['ble'] : []) : machine.transports;
   },
   worker: path.join(__dirname, '../../cutter/worker.cjs'),
-  applicationVersion: '10.8.81',
   validateJob(text, sheetIndex, machine) {
     const prepared = require('../../cutter/sheet-job.cjs').prepareSheetJob(text, sheetIndex);
     if (prepared.machine !== machine.id)

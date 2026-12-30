@@ -52,7 +52,7 @@ const publish = (patch) => {
 function message(error) {
   const text = error instanceof Error ? error.message : 'The cutter did not respond.';
   // Only our descriptive errors are passed to the renderer, never SDK dumps.
-  return /^(Open Design Space|The Cricut account|Could not|Cricut |Authenticated |Authorize |Invalid |Expected one|Bluetooth is|Carriage |Homing |The cutter|The research|Unverified|Missing or invalid|Cannot isolate)/.test(
+  return /^(Open Design Space|Direct cutting requires|The Cricut account|Could not|Cricut |Authenticated |Authorize |Invalid |Expected one|Bluetooth is|Carriage |Homing |The cutter|The research|Unverified|Missing or invalid|Cannot isolate)/.test(
     text,
   )
     ? text.slice(0, 300)

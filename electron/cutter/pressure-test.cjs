@@ -108,7 +108,7 @@ async function buildPressurePlot(api, settings, paths, scan) {
         T.PathMeasurement.fromValue(G.Path.withSVGString(svg), T.UnitLength.millimeters),
         pressurePasses(T, pressures),
         cutting,
-        // Both Joy tools use the same carriage. The pen uses tool slot 0, the blade slot 1.
+        // Both Joy tools use the same carriage. Sort pen paths ahead of blade paths.
         new T.PressureToolSettings(
           id,
           'blade',

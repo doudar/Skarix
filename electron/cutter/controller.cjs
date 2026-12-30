@@ -331,9 +331,10 @@ function createCutterController({
     const machine = getMachine(machineId);
     if (!machine.directConnect || forgetting) return { available: false };
     const provider = getProvider(machine);
-    if (!provider.platforms.includes(platform)) return { available: false };
+    if (!provider.platforms.includes(platform) || !provider.transports(machine, platform).length)
+      return { available: false };
     try {
-      return { available: !!(await keyStore?.load(provider.applicationVersion, machine.id)) };
+      return { available: (await keyStore?.has(machine.id)) === true };
     } catch {
       return { available: false };
     }
