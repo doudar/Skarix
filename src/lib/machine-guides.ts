@@ -18,13 +18,23 @@ export type GuideRect = { x: number; y: number; width: number; height: number };
 // https://help.cricut.com/hc/en-us/articles/360009429814
 export function machineGuide(machine: Machine, paper: Settings['paper']) {
   const page = paper === 'letter' ? { width: 215.9, height: 279.4 } : { width: 210, height: 297 };
-  const optical = getMachine(machine).printThenCut;
-  const width = optical ? (paper === 'letter' ? 7.44 : 7.2) * 25.4 : page.width;
+  const model = getMachine(machine);
+  const optical = model.generatedPaper.includes(paper);
+  const width =
+    model.matless?.width ?? (optical ? (paper === 'letter' ? 7.44 : 7.2) * 25.4 : page.width);
   const height = optical ? (paper === 'letter' ? 9.94 : 10.62) * 25.4 : page.height;
   const bounds = { x: (page.width - width) / 2, y: (page.height - height) / 2, width, height };
   const geometry = registrationGeometry(optical ? machine : 'manual', paper);
   const corners = geometry.keepOuts;
-  return { page, bounds, corners, optical, name: MACHINE_NAMES[machine], marks: geometry.marks };
+  return {
+    page,
+    bounds,
+    corners,
+    optical,
+    matless: model.matless,
+    name: MACHINE_NAMES[machine],
+    marks: geometry.marks,
+  };
 }
 export function intersects(a: GuideRect, b: GuideRect) {
   return (

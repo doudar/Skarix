@@ -84,12 +84,14 @@ export default function CutSettingsControls({
   }, []);
   const profiles = libraryMaterials(library);
   if (!profiles.some((p) => p.id === selected.id)) profiles.push(selected);
+  const family = getMachine(machine).machineFamily;
   const options = profiles.filter(
     (p) =>
       p.id === selected.id ||
-      `${p.name} ${p.category} ${p.machineName} ${p.bladeName}`
-        .toLowerCase()
-        .includes(search.toLowerCase()),
+      ((machine !== 'joy-2' || p.machineId === family) &&
+        `${p.name} ${p.category} ${p.machineName} ${p.bladeName}`
+          .toLowerCase()
+          .includes(search.toLowerCase())),
   );
   const issue = directCutIssue(value, machine);
   async function importAll() {
@@ -163,12 +165,14 @@ export default function CutSettingsControls({
         </select>
       </div>
       <div className="setting-group">
-        <label htmlFor={`${id}-grams`}>Cut pressure (g)</label>
+        <label htmlFor={`${id}-grams`}>
+          {machine === 'joy-2' ? 'Blade pressure (g)' : 'Cut pressure (g)'}
+        </label>
         <input
           id={`${id}-grams`}
           type="number"
-          min={1}
-          max={4500}
+          min={machine === 'joy-2' ? 5 : 1}
+          max={machine === 'joy-2' ? 250 : 4500}
           step={1}
           value={passPressures(value)[0]}
           onChange={(e) => {
@@ -192,7 +196,10 @@ export default function CutSettingsControls({
           value={value.cutPasses}
           onChange={(e) => onChange({ cutPasses: Number(e.target.value) })}
         >
-          {Array.from({ length: MAX_CUT_PASSES }, (_, i) => i + 1).map((p) => (
+          {Array.from(
+            { length: machine === 'joy-2' ? Math.max(5, value.cutPasses) : MAX_CUT_PASSES },
+            (_, i) => i + 1,
+          ).map((p) => (
             <option key={p} value={p}>
               {p} {p === 1 ? 'pass' : 'passes'}
             </option>

@@ -24,10 +24,14 @@ export function validateLibrary(value: unknown): MaterialLibrary {
     v.originals.length + v.edits.length > 20000
   )
     throw Error('The saved material library could not be read. Your saved data has been kept.');
+  // Include new built-ins in libraries saved by older versions. User edits still take priority.
+  const originals = v.originals.map(validateMaterial);
+  for (const profile of BUILTIN_MATERIALS)
+    if (!originals.some((p) => p.id === profile.id)) originals.push(profile);
   return {
     version: 1,
     imported: v.imported,
-    originals: v.originals.map(validateMaterial),
+    originals,
     edits: v.edits.map(validateMaterial),
   };
 }

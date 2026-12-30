@@ -5,7 +5,7 @@ Skarix retains CriProx's shared design, print, material, and cutting tools. Cutt
 ## Prepare a design
 
 1. Open **Design studio**. Use **Meet Skarix** for an editable example or import artwork.
-2. Choose machine, Letter or A4 paper, and physical artwork dimensions.
+2. Choose a machine and set physical artwork dimensions. For registered printing, choose Letter or A4 paper. For **Joy 2**, follow [Joy 2 without a mat](#joy-2-without-a-mat).
 3. Arrange copies, inspect **Show cuts**, and check the contours. To follow a transparent image, select the artwork, open **Edit design**, and choose **Trace outline**.
 4. Choose a material and review pressure and passes. **Manage materials** retains cached Design Space materials and local presets.
 
@@ -45,13 +45,24 @@ In the designer, change **Cut border** to automatically fit the cut around visib
 
 Drag numeric fields left or right to decrease or increase values, or click and type an exact value. Review the pink cut preview before saving to the sheet.
 
+## Joy 2 without a mat
+
+This experimental workflow in the Windows desktop app sends sticker contours directly to a Joy 2. It has not been physically tested in Skarix. Start with a small design. Mats, card projects and Print Then Cut are unsupported.
+
+1. In **Design studio → Sheet setup**, choose **Joy 2** and its **Smart Vinyl** preset. The blade defaults to 60 g and one pass. Skarix accepts 5–250 g and 1–5 passes for Joy 2 cuts.
+2. Open **Print & cut** and review the selected sheet under **Draw & cut**. Skarix trims blank space around the group while keeping the paths at their original size and spacing. If they span more than 114.3 mm (4.5 in) across, choose **Auto arrange** or resize the designs.
+3. Choose **Cut all paths** (default), **Draw all paths**, or **Draw open paths, cut closed paths**. Drawing follows the same contours as cutting. The pen uses one pass at 60 g.
+4. Connect the Joy 2 over Bluetooth LE in Skarix. For first-time setup, follow the Design Space prompts, then close Design Space. Install the blade for cutting or the pen for drawing and mixed jobs. See the [Joy 2 quick start guide](https://help.cricut.com/hc/en-us/articles/36545520180887-Cricut-Joy-2-Quick-Start-Guide).
+5. Use 5.5-inch Smart Vinyl. Allow 12.7 mm on each side, 25.4 mm above the design and 12.7 mm below. Use at least 101.6 mm (4 in) of vinyl even for a small design. See [Cricut’s Smart Materials guide](https://help.cricut.com/hc/en-us/articles/1500007912041-All-About-Smart-Materials).
+6. Confirm the material and tool, then choose **Start job**. Feed the vinyl straight when prompted. Loading, measurement and unloading are automatic. In a mixed job the pen goes first. When prompted, replace it with the blade and choose **Resume**.
+
 ## Direct Explore 5 cutting
 
 The native controller supports Explore 5 over Windows USB/BLE and macOS BLE. macOS Bluetooth cutting has been physically tested. On Windows, USB is preferred and Bluetooth remains experimental. Other machine guides do not imply direct device support.
 
 Choose the exact model in **Cutting method**. Model labels are platform-independent; the native Cricut provider uses inspected components from the installed Design Space app on Windows or macOS. Maker 5 now has experimental direct connection and registered cutting through its own runtime factory and machine-family key. It requires a Maker 5 material profile imported from Design Space or created in Manage materials. Explore 5 presets cannot be reused as Maker 5 presets automatically. Maker 5 has not been physically tested.
 
-Joy 2 has experimental direct connection, but this Letter/A4 workflow cannot prepare its smaller registered sheets. Original Joy and retired models without Print Then Cut cannot prepare registered pages. Older Explore and Maker models, Joy Xtra and Venture need a separate legacy driver before direct connection is available. They remain selectable for external workflows. Silhouette and other manufacturers can use separate providers; no Silhouette driver is implemented yet.
+Original Joy and retired models without Print Then Cut cannot prepare registered pages. Older Explore and Maker models, Joy Xtra and Venture need a separate legacy driver before direct connection is available. They remain selectable for external workflows. Silhouette and other manufacturers can use separate providers; no Silhouette driver is implemented yet.
 
 1. Use the inspected Design Space setup and connect one powered-on Explore 5. If no saved key exists, follow the app's Design Space sign-in and connection flow, then close Design Space.
 2. Review the printed page, contours, material, pressure and passes.

@@ -5,6 +5,7 @@ import CutterPanel from './CutterPanel';
 import CutSettingsControls from './CutSettingsControls';
 import type { CutSettings } from '../lib/cut-settings';
 import GeneratedPrintPanel from './GeneratedPrintPanel';
+import JoyCutPanel from './JoyCutPanel';
 import type { generateMarkedPrint } from '../lib/generated-print';
 
 export default function PrintCutWorkflow({
@@ -57,6 +58,21 @@ export default function PrintCutWorkflow({
       setOpening(false);
     }
   }
+  if (generated && generatedInput?.kind === 'stickers' && machine === 'joy-2')
+    return (
+      <div className="print-cut-workflow">
+        <header>
+          <p className="eyebrow">Design studio · Experimental</p>
+          <h2>Joy 2 · Draw and cut without a mat</h2>
+          <p>Choose a Joy 2 Smart Vinyl profile. This job skips printing and registration.</p>
+        </header>
+        <JoyCutPanel
+          project={generatedInput.project}
+          active={active}
+          onCutSettingsChange={onCutSettingsChange}
+        />
+      </div>
+    );
   if (generated && generatedInput)
     return (
       <div className="print-cut-workflow">

@@ -161,6 +161,33 @@ test('sheet cuts validate prepared geometry and readiness and allow pause, resum
   await close;
 });
 
+test('Joy 2 supports matless cutting over BLE and cannot run registered jobs', async () => {
+  const f = fixture();
+  const machine = 'joy-2';
+  await assert.rejects(
+    f.controller.command('connect', { machine, transport: 'usb', authorized: true }),
+    /supported connection/,
+  );
+  const connect = f.controller.command('connect', { machine, transport: 'ble', authorized: true });
+  f.reply({ status: 'connected', encrypted: true });
+  const state = await connect;
+  assert.equal(state.capabilities.cut, true);
+  assert.equal(state.capabilities.registrationScan, false);
+  assert.equal(state.experimental, true);
+  const registered = require('./fixtures/sheet-job.cjs')();
+  await assert.rejects(
+    f.controller.command('cutSheet', {
+      job: JSON.stringify(registered),
+      sheetIndex: 0,
+      materialReady: true,
+    }),
+    /different cutter/,
+  );
+  assert.equal(f.sent.length, 1);
+  const close = f.controller.close();
+  f.reply({ status: 'disconnected', encrypted: false });
+  await close;
+});
 test('worker termination rejects the pending request and loses authenticated state', async () => {
   const f = fixture(),
     connect = f.controller.command('connect', { transport: 'usb', authorized: true });

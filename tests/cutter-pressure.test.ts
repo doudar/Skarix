@@ -67,7 +67,16 @@ function fixture() {
   const done = new Promise<void>((resolve) => {
     finish = resolve;
   });
+  const active: boolean[] = [];
   const device = {
+    uxStateMachineSkill: {
+      async enterActiveState() {
+        active.push(true);
+      },
+      async exitActiveState() {
+        active.push(false);
+      },
+    },
     moveSkill: { getCarriageStatus: async () => ({ carriageState: 'idle', queuedMovesCount: 0 }) },
     toolSkill: { getInitialTools: async () => new Set(['fine-point']) },
     plotJob: {
@@ -100,10 +109,14 @@ function fixture() {
   };
   return {
     device,
+    active,
     api: { Bifrost: { PressureMachinesPlotJobEvent: E } },
-    build: async () => ({ config, resolved: resolveCutSettings(settings) }),
-    emit(name: string, error?: any) {
-      const result = callback(new E[name](error));
+    build: async (_api: unknown, input: unknown) => ({
+      config,
+      resolved: resolveCutSettings(input),
+    }),
+    emit(name: string, error?: any, fields = {}) {
+      const result = callback(Object.assign(new E[name](error), fields));
       assert.ok(result instanceof Promise, 'Native event callbacks must return a Promise');
       return result;
     },
@@ -211,4 +224,143 @@ test('paused registered jobs resume only after a pause event and never after can
   await f.emit('PlotPaused');
   await assert.rejects(job.resume(), /not ready/);
   await job.done;
+});
+
+const joy = {
+  ...settings,
+  machine: 'joy-2',
+  cutMaterial: 'joy-2-smart-vinyl',
+  drawPathCount: 1,
+  matlessHeight: 100,
+};
+
+test('Joy 2 refuses a scan or a failed activation without starting the job', async () => {
+  const f = fixture();
+  await assert.rejects(
+    startPressureTest({ ...f, settings: joy, requireScan: true }),
+    /cannot scan/,
+  );
+  f.device.uxStateMachineSkill.enterActiveState = async () => {
+    throw Error('activation failed');
+  };
+  await assert.rejects(startPressureTest({ ...f, settings: joy }), /activation failed/);
+  assert.equal(f.counts().removed, 1);
+  assert.equal(f.counts().started, 0);
+});
+
+test('Joy 2 feeds after each load and unload callback and waits for a manual tool swap', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = fixture();
+  const messages: string[] = [];
+  const phases: string[] = [];
+  const job = await startPressureTest({
+    ...f,
+    settings: joy,
+    autoStart: true,
+    onUpdate: (m: string) => messages.push(m),
+    onPhase: (p: string) => phases.push(p),
+  });
+  assert.deepEqual(f.active, [true]);
+  await f.emit('WaitingForMaterialLoad');
+  await f.emit('WaitingForMaterialLoad');
+  t.mock.timers.tick(99);
+  assert.equal(f.counts().resumed, 0);
+  t.mock.timers.tick(1);
+  assert.equal(f.counts().resumed, 1);
+  await f.emit('WaitingForMaterialLoad');
+  t.mock.timers.tick(100);
+  assert.equal(f.counts().resumed, 1, 'A duplicate load event must not advance the job');
+  await f.emit('WaitingForMaterialMeasurement');
+  await f.emit('WaitingForMaterialMeasurement');
+  await f.emit('WaitingForPlotStart');
+  await f.emit('PlotStarted');
+  assert.equal(f.counts().resumed, 3);
+  await f.emit('WaitingForUserAction', undefined, {
+    actions: [{ newTools: new Set([{ toolType: 'dragKnife' }]) }],
+  });
+  assert.equal(phases.at(-1), 'paused');
+  assert.match(messages.at(-1)!, /Joy blade.*Resume/);
+  t.mock.timers.tick(1000);
+  assert.equal(f.counts().resumed, 3);
+  await job.resume();
+  await assert.rejects(job.resume(), /not ready/);
+  await f.emit('PlotCompleted');
+  await f.emit('WaitingForMaterialUnload');
+  await f.emit('WaitingForMaterialUnload');
+  assert.equal(f.counts().resumed, 4);
+  t.mock.timers.tick(100);
+  assert.equal(f.counts().resumed, 5);
+  assert.doesNotMatch(messages.join(' '), /\bmat\b|button|registration/i);
+  await f.emit('Finished');
+  f.finish();
+  assert.deepEqual(await job.done, { cancelled: false });
+  assert.deepEqual(f.active, [true, false]);
+});
+
+test('Joy 2 never releases a stale load or unload after pause, cancellation, abort or finish', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const stop of ['pause', 'cancel', 'abort', 'finish', 'fail']) {
+    const f = fixture();
+    const job = await startPressureTest({ ...f, settings: joy });
+    await f.emit(
+      stop === 'abort' || stop === 'cancel' ? 'WaitingForMaterialLoad' : 'WaitingForMaterialUnload',
+    );
+    if (stop === 'pause') {
+      await f.emit('PlotPaused');
+      await job.resume();
+    } else if (stop === 'finish' || stop === 'fail') {
+      await f.emit('Finished', stop === 'fail' ? Error('failed') : undefined);
+    } else await job[stop]();
+    t.mock.timers.tick(100);
+    assert.equal(f.counts().resumed, stop === 'pause' ? 1 : 0);
+    if (stop === 'pause') await job.cancel();
+    f.finish();
+    if (stop === 'finish' || stop === 'fail') await assert.rejects(job.done, /did not confirm/);
+    else assert.deepEqual(await job.done, { cancelled: true });
+    assert.deepEqual(f.active, [true, false]);
+  }
+});
+
+test('a failed Joy 2 plot cancels instead of hanging at the unload prompt', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = fixture();
+  const job = await startPressureTest({ ...f, settings: joy });
+  await f.emit('PlotCompleted', Error('failed'));
+  await f.emit('WaitingForMaterialUnload');
+  await new Promise(setImmediate);
+  t.mock.timers.tick(200);
+  assert.equal(f.counts().resumed, 0);
+  assert.equal(f.counts().cancelled, 1);
+  f.finish();
+  await assert.rejects(job.done, /did not confirm/);
+});
+
+test('Joy 2 cancels after a rejected feed and cannot report success', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = fixture();
+  f.device.plotJob.resume = async () => {
+    throw Error('failed');
+  };
+  const job = await startPressureTest({ ...f, settings: joy });
+  await f.emit('WaitingForMaterialLoad');
+  t.mock.timers.tick(100);
+  await f.emit('PlotCompleted');
+  assert.equal(f.counts().cancelled, 1);
+  f.finish();
+  await assert.rejects(job.done, /did not confirm/);
+  assert.deepEqual(f.active, [true, false]);
+});
+
+test('mat users keep button-based feeding and no Joy 2 activation', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = fixture();
+  const job = await startPressureTest({ ...f, settings });
+  await f.emit('WaitingForMaterialLoad');
+  t.mock.timers.tick(200);
+  await f.emit('WaitingForMaterialUnload');
+  t.mock.timers.tick(200);
+  assert.equal(f.counts().resumed, 0);
+  await job.cancel();
+  await job.done;
+  assert.deepEqual(f.active, []);
 });

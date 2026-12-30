@@ -200,6 +200,103 @@ test('only verified handshakes save keys; failed saved keys are removed for a fr
   );
 });
 
+test('Joy 2 retries a slow handshake twice, one second apart, before verifying and saving', async (t) => {
+  const events: string[] = [];
+  t.mock.method(require('node:timers/promises'), 'setTimeout', async (ms: number) => {
+    events.push(`wait ${ms}`);
+  });
+  let attempts = 0;
+  const device = {
+    handshakeSkill: {
+      async establishEncryption() {
+        events.push('handshake');
+        if (++attempts === 1) throw Error('Response timed out');
+        if (attempts === 2) throw { code: 'ETIMEDOUT' };
+      },
+      async isConnectionEncrypted() {
+        events.push('verify');
+        return true;
+      },
+    },
+  };
+  const store = {
+    async save() {
+      events.push('save');
+      return true;
+    },
+  };
+  const record = { key: 'synthetic', cached: false };
+  assert.equal(
+    await authenticateWithKey(device, record, store, version, { machine: 'joy-2' }),
+    true,
+  );
+  assert.equal(record.key, undefined);
+  assert.deepEqual(events, [
+    'handshake',
+    'wait 1000',
+    'handshake',
+    'wait 1000',
+    'handshake',
+    'verify',
+    'save',
+  ]);
+});
+
+test('only Joy 2 handshake timeouts retry, without clearing a valid saved key on timeout', async (t) => {
+  t.mock.method(require('node:timers/promises'), 'setTimeout', async () => {});
+  for (const [machine, failure, expectedAttempts] of [
+    ['joy-2', 'timeout', 3],
+    ['joy-2', 'denied', 1],
+    ['joy-2', 'verification', 1],
+    ['explore-5', 'timeout', 1],
+    ['maker-5', 'timeout', 1],
+  ] as const) {
+    let attempts = 0,
+      clears = 0;
+    const device = {
+      handshakeSkill: {
+        async establishEncryption() {
+          attempts++;
+          if (failure !== 'verification') throw Error(failure);
+        },
+        async isConnectionEncrypted() {
+          throw Error('verification timed out');
+        },
+      },
+    };
+    const store = { clear: async () => clears++ };
+    const record = { key: 'synthetic', cached: true };
+    await assert.rejects(
+      authenticateWithKey(device, record, store, version, { machine }),
+      expectedAttempts === 3 ? /timed out/ : /saved cutter key/,
+    );
+    assert.equal(record.key, undefined);
+    assert.equal(attempts, expectedAttempts);
+    assert.equal(clears, expectedAttempts === 3 ? 0 : 1);
+  }
+});
+
+test('cancelling a Joy 2 handshake during the retry delay leaves the saved key alone', async () => {
+  const abort = new AbortController();
+  let attempts = 0;
+  const device = {
+    handshakeSkill: {
+      async establishEncryption() {
+        attempts++;
+        setImmediate(() => abort.abort());
+        throw Error('timeout');
+      },
+    },
+  };
+  const record = { key: 'synthetic', cached: true };
+  await assert.rejects(
+    authenticateWithKey(device, record, {}, version, { machine: 'joy-2', signal: abort.signal }),
+    { name: 'AbortError' },
+  );
+  assert.equal(attempts, 1);
+  assert.equal(record.key, undefined);
+});
+
 test('automatic saved-key connections never read the account session or fetch a replacement key', async () => {
   let fetches = 0;
   const fetchKey = async () => {

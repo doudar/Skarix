@@ -733,7 +733,7 @@ export default function StickerStudio({
           aria-pressed={view === 'print'}
           onClick={() => setView('print')}
         >
-          Print then cut
+          {project.machine === 'joy-2' ? 'Draw & cut' : 'Print then cut'}
         </button>
       </nav>
       <fieldset
@@ -1035,7 +1035,8 @@ export default function StickerStudio({
               <div className="preview-toolbar">
                 <div className="segmented">
                   <button className="selected" type="button">
-                    <Layers3 size={14} /> Print sheet
+                    <Layers3 size={14} />{' '}
+                    {project.machine === 'joy-2' ? 'Vinyl layout' : 'Print sheet'}
                   </button>
                 </div>
                 <ZoomControl value={zoom} onChange={setZoom} />
@@ -1080,7 +1081,9 @@ export default function StickerStudio({
                 <span>
                   {project.settings.areaWidth} × {project.settings.areaHeight} mm layout
                 </span>
-                <span>{project.settings.dpi} DPI print</span>
+                <span>
+                  {project.machine === 'joy-2' ? 'Matless' : `${project.settings.dpi} DPI print`}
+                </span>
               </div>
             </WorkspacePanel>
             <WorkspacePanel kind="settings-panel">
@@ -1098,11 +1101,17 @@ export default function StickerStudio({
                     })
                   }
                 />
-                <PaperOptions
-                  value={project.settings.paper}
-                  units="mm"
-                  onChange={(paper) => update({ ...project.settings, paper })}
-                />
+                {project.machine === 'joy-2' ? (
+                  <p className="field-note">
+                    Smart Vinyl · 114.3 mm cutting width. Use Auto arrange to fit the paths.
+                  </p>
+                ) : (
+                  <PaperOptions
+                    value={project.settings.paper}
+                    units="mm"
+                    onChange={(paper) => update({ ...project.settings, paper })}
+                  />
+                )}
                 <div className="settings-divider" />
                 <CutSettingsControls
                   machine={project.machine}
@@ -1286,7 +1295,7 @@ export default function StickerStudio({
               })
             }
           />
-          <section className="sticker-step">
+          <section className="sticker-step" hidden={project.machine === 'joy-2'}>
             <h3>Optional Design Space export and captured templates</h3>
             <p>
               Export artwork to print and cut in Design Space, or capture a full template once for

@@ -7,11 +7,15 @@ import { fixedSheets, fullTemplate, PT_PER_MM } from './registration';
 import { renderSheet } from './export';
 import { buildBackPdfAtFrame, combineDuplexPdfs } from './registered-pdf';
 import { renderStickerSheet } from './sticker-output';
-import { stickerSheets, type StickerProject, type StickerPose } from './stickers';
-import { hasCustomCuts, stickerLocalCuts } from './sticker-cuts';
+import {
+  stickerSheets,
+  type StickerProject,
+  type StickerPose,
+  type StickerSheet,
+} from './stickers';
+import { hasCustomCuts, stickerSheetCuts } from './sticker-cuts';
 import {
   polygonPath,
-  shapePolygon,
   registrationConflicts,
   registrationGeometry,
   registrationOrigin,
@@ -138,27 +142,7 @@ export async function generateMarkedPrint(
       registration: geometry,
       contours:
         customCuts && input.kind === 'stickers'
-          ? sheet.placements.flatMap((p, i) => {
-              const design = input.project.artwork.find((a) => a.id === p.entry.card.id)?.design;
-              if (!design || !hasCustomCuts(design))
-                return [{ points: shapePolygon(shapes[i]), closed: true }];
-              const pose = (p as ReturnType<typeof stickerSheets>[number]['placements'][number])
-                .sticker;
-              const a = (pose.rotation * Math.PI) / 180,
-                c = Math.cos(a),
-                s = Math.sin(a);
-              return stickerLocalCuts(design, pose, input.project.settings.fit).map((path) => ({
-                ...path,
-                points: path.points.map((point) => {
-                  const x = point.x - pose.width / 2,
-                    y = point.y - pose.height / 2;
-                  return {
-                    x: origin.x + p.x + p.width / 2 + x * c - y * s,
-                    y: origin.y + p.y + p.height / 2 + x * s + y * c,
-                  };
-                }),
-              }));
-            })
+          ? stickerSheetCuts(input.project, sheet as StickerSheet, origin)
           : shapes,
     });
   }

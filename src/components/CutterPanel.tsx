@@ -5,20 +5,25 @@ import { Cable, Unplug, CheckCircle2, Scissors, ExternalLink } from 'lucide-reac
 import { DISCONNECTED_CUTTER, type CutterState } from '../lib/cutter';
 import { cutSettingsSummary, readCutSettings, directCutIssue } from '../lib/cut-settings';
 import { watchCutterPage } from '../lib/cutter-page-connection';
+import type { JoyJob } from '../lib/joy-job';
 
 export default function CutterPanel({
   job,
+  matlessJob,
+  onJobActive,
   active = true,
   machine = 'explore-5',
 }: {
   job?: string;
+  matlessJob?: JoyJob;
+  onJobActive?: (running: boolean) => void;
   active?: boolean;
   machine?: Machine;
 }) {
   const model = getMachine(machine);
   const mac = window.skarix?.platform === 'darwin';
   const [state, setState] = useState<CutterState>(DISCONNECTED_CUTTER);
-  const [transport, setTransport] = useState<'usb' | 'ble'>(() => {
+  const [preferredTransport, setTransport] = useState<'usb' | 'ble'>(() => {
     try {
       if (mac) return 'ble';
       return readLocalSetting('skarix-cutter-transport') === 'ble' ? 'ble' : 'usb';
@@ -26,6 +31,7 @@ export default function CutterPanel({
       return 'usb';
     }
   });
+  const transport = model.transports.includes('usb') ? preferredTransport : 'ble';
   const [savedKey, setSavedKey] = useState<boolean>(),
     [setupOpened, setSetupOpened] = useState(false);
   const [authorized, setAuthorized] = useState(false),
@@ -57,13 +63,15 @@ export default function CutterPanel({
     setSheetIndex(0);
     setPrinted(false);
     setMaterialReady(false);
-  }, [job, machine]);
+  }, [job, machine, matlessJob]);
   useEffect(() => {
     setPrinted(false);
     setMaterialReady(false);
-  }, [sheetIndex]);
+  }, [sheetIndex, active, state.encrypted]);
   const api = window.skarix?.cutter;
-  const materialIssue = prepared ? directCutIssue(prepared.settings, machine) : '';
+  const settings = matlessJob?.settings ?? prepared?.settings;
+  const materialIssue = settings ? directCutIssue(settings, machine) : '';
+  const available = model.directConnect && (!mac || machine === 'explore-5');
   useEffect(() => {
     setSavedKey(undefined);
     setAuthorized(false);
@@ -71,7 +79,7 @@ export default function CutterPanel({
     setError('');
   }, [machine]);
   useEffect(() => {
-    if (!api || !active || !model.directConnect) {
+    if (!api || !active || !available) {
       setPending(false);
       return;
     }
@@ -90,7 +98,7 @@ export default function CutterPanel({
       },
       machine,
     );
-  }, [api, active, transport, machine, model.directConnect]);
+  }, [api, active, transport, machine, available]);
   const cutting = state.status === 'cutting';
   const connected =
     ['connected', 'cutting'].includes(state.status) &&
@@ -101,6 +109,9 @@ export default function CutterPanel({
     (state.machine ?? 'explore-5') !== machine;
   const busy =
     pending || ['connecting', 'homing', 'cutting', 'disconnecting'].includes(state.status);
+  useEffect(() => {
+    onJobActive?.(cutting || (connected && pending));
+  }, [onJobActive, cutting, connected, pending]);
   async function run(action: () => Promise<CutterState>) {
     setPending(true);
     setError('');
@@ -142,7 +153,7 @@ export default function CutterPanel({
   return (
     <section className="cutter-panel" aria-label="Cutter connection">
       <div className="cutter-heading">
-        <h3>Cut the printed sheet</h3>
+        <h3>{model.matless ? 'Connect and start the job' : 'Cut the printed sheet'}</h3>
         <span className={`cutter-status ${connected ? 'is-connected' : ''}`} role="status">
           {connected && <CheckCircle2 size={15} />}{' '}
           {connected
@@ -155,12 +166,14 @@ export default function CutterPanel({
         </span>
       </div>
       <p className="muted">
-        {model.name} · Fine-point blade
+        {model.name} · {model.matless ? 'Matless Smart Vinyl' : 'Fine-point blade'}
         {model.mat ? ` · ${model.mat.width} × ${model.mat.height} inch mat` : ''} · Close Design
         Space before connecting.
       </p>
       {!model.directConnect ? (
         <p role="status">{model.unavailableReason}</p>
+      ) : model.matless && (!api || !available || !state.supported) ? (
+        <p role="status">Joy 2 requires the Windows desktop app and Bluetooth LE.</p>
       ) : !api || !state.supported ? (
         <p>
           Direct cutter control requires the Windows or macOS desktop app. Printing and exports
@@ -221,7 +234,7 @@ export default function CutterPanel({
               <select
                 aria-label="Cutter connection type"
                 value={transport}
-                disabled={busy || connected}
+                disabled={busy || connected || model.transports.length === 1}
                 onChange={(e) => {
                   const value = e.target.value as 'usb' | 'ble';
                   setTransport(value);
@@ -230,10 +243,8 @@ export default function CutterPanel({
                   } catch {}
                 }}
               >
-                {!mac && <option value="usb">USB</option>}
-                <option value="ble">
-                  {mac ? 'Bluetooth LE' : 'Bluetooth LE (experimental)'}
-                </option>
+                {!mac && model.transports.includes('usb') && <option value="usb">USB</option>}
+                <option value="ble">{mac ? 'Bluetooth LE' : 'Bluetooth LE (experimental)'}</option>
               </select>
             </label>
             {connected ? (
@@ -304,8 +315,10 @@ export default function CutterPanel({
           </p>
           {cutting ? (
             <section className="cutter-test">
-              <h3>Sheet job in progress</h3>
-              {state.cutSettings && (
+              <h3>
+                {state.machine === 'joy-2' ? 'Joy 2 job in progress' : 'Sheet job in progress'}
+              </h3>
+              {state.cutSettings && state.machine !== 'joy-2' && (
                 <p>
                   {state.cutSettings.materialName} · {state.cutSettings.pressureGrams} g ·{' '}
                   {state.cutSettings.passes} passes
@@ -326,10 +339,52 @@ export default function CutterPanel({
                   disabled={pending}
                   onClick={() => void run(() => api.cancel())}
                 >
-                  Cancel cut
+                  {state.machine === 'joy-2' ? 'Cancel job' : 'Cancel cut'}
                 </button>
               </div>
             </section>
+          ) : model.matless ? (
+            matlessJob ? (
+              <section className="cutter-test">
+                {matlessJob.cuts > 0 && <p>{cutSettingsSummary(matlessJob.settings)}</p>}
+                {materialIssue && <p role="alert">{materialIssue}</p>}
+                <label className="workflow-check">
+                  <input
+                    type="checkbox"
+                    checked={materialReady}
+                    disabled={busy || !connected || !!materialIssue}
+                    onChange={(e) => setMaterialReady(e.target.checked)}
+                  />
+                  I reviewed the paths, have enough Smart Vinyl and installed the{' '}
+                  {matlessJob.draws ? 'black Joy pen' : 'Joy blade'}.
+                </label>
+                <button
+                  className="primary"
+                  disabled={
+                    busy ||
+                    !active ||
+                    !connected ||
+                    !materialReady ||
+                    !state.capabilities.cut ||
+                    !!materialIssue
+                  }
+                  onClick={() =>
+                    void run(async () => {
+                      setMaterialReady(false);
+                      return api.cutSheet(matlessJob.job, 0, true);
+                    })
+                  }
+                >
+                  <Scissors size={16} /> Start job
+                </button>
+                <p>
+                  Feed the vinyl straight when prompted. Joy 2 loads, measures and ejects it
+                  automatically.
+                </p>
+              </section>
+            ) : (
+              <p>Prepare a matless layout in Design studio to enable a Joy 2 job.</p>
+            )
           ) : prepared && job ? (
             <section className="cutter-test">
               <label>

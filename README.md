@@ -26,7 +26,7 @@ Install the desktop app, open it, and choose **Meet Skarix** to explore an edita
 | **Your own studio** | Make product labels, planner stickers, decals or a one-off illustration. Start blank, import artwork, or take apart the editable starter sticker. |
 | **Editable artwork** | Build with text, shapes and Bézier paths. Add gradients, textures and shadows; organize layers into groups; reuse repeated details. |
 | **Precise layouts** | Set physical dimensions, align designs, arrange copies and nest a sheet. Trace transparent artwork into custom sticker outlines with a border measured in millimeters. |
-| **Print and cut** | Prepare marked pages and matching contours in one project. Choose materials, pressure and passes, then review the output. |
+| **Print and cut** | Prepare marked pages and matching contours, or draw and cut directly on Smart Vinyl with a Joy 2 on Windows (experimental). |
 | **Local projects** | Keep working drafts on your computer and save portable project files with your editable designs. Existing sticker projects remain readable. |
 | **Optional AI design** | Let an MCP client help create and refine artwork in the live editor, with Undo. You review the result and operate the printer and cutter. |
 
@@ -36,9 +36,9 @@ Install the desktop app, open it, and choose **Meet Skarix** to explore an edita
 
 1. Choose **Meet Skarix**, **Blank canvas**, or **Open project** on Home.
 2. Create or import artwork in **Design studio**. Use **Add shape**, text and drawing tools, set the physical dimensions, and choose **Trace outline** for a sticker that follows your artwork. Inspect the pink cut line.
-3. Arrange copies on your sheet and choose the exact machine, paper and material.
-4. Open **Print & cut**, inspect the pages, and print at **actual size / 100%**.
-5. Review the matching cut job, check the material and mat, then operate the supported cutter. Follow the [print and cut guide](docs/CRICUT-WORKFLOW.md) for setup and alignment.
+3. Arrange copies on your sheet and choose the exact machine and material.
+4. Open **Print & cut**. For marked sheets, check the paper size and print at **actual size / 100%**. For [Joy 2](docs/CRICUT-WORKFLOW.md#joy-2-without-a-mat), skip printing and preview the paths.
+5. Review the job, check the material and tools, then start the cutter. Follow the [print and cut guide](docs/CRICUT-WORKFLOW.md) for setup and alignment.
 
 ![Five-step Skarix workflow: design artwork, arrange a sheet, inspect print and cut previews, print at 100 percent, then cut the matching contours](docs/assets/skarix-workflow.svg)
 
@@ -69,7 +69,7 @@ You can create artwork and prepare files before connecting hardware. Direct cutt
 | **Explore 5 · Windows USB** | Verified workflow; preferred Windows connection. Windows Bluetooth is experimental. |
 | **Explore 5 · macOS Bluetooth LE** | Connection and cutting have been physically tested. |
 | **Maker 5** | Experimental connection and registered cutting; requires a Maker 5 material profile. Not physically tested. |
-| **Joy 2** | Experimental connection only. This Letter/A4 workflow cannot prepare its smaller registered sheets. |
+| **Joy 2 · Windows** | Experimental [matless drawing and cutting](docs/CRICUT-WORKFLOW.md#joy-2-without-a-mat) on Smart Vinyl. No Print Then Cut or mat support. |
 | **Other Cricut models, Linux direct cutting, Silhouette** | No implemented direct driver for this workflow. Check the guide before planning a hardware setup. |
 
 Direct Cricut control uses inspected components from an installed Design Space runtime on Windows or macOS. Read the [hardware setup, material and print instructions](docs/CRICUT-WORKFLOW.md) before connecting. Test a new material or layout before making a full batch.

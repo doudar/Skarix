@@ -5713,6 +5713,55 @@ html[data-theme='dark'] .print-section.completed .print-section-status {
 .generated-print-panel .registration-actions {
   margin: 16px 0;
 }
+.joy-settings {
+  margin: 0;
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+@media (min-width: 760px) {
+  .joy-settings .cut-settings-controls {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.joy-job h3 {
+  margin-bottom: 12px;
+}
+.joy-job p + p,
+.joy-job button + p,
+.joy-job .cutter-message {
+  margin-top: 8px;
+}
+.joy-pen::before,
+.joy-blade::before {
+  content: '';
+  display: inline-block;
+  width: 14px;
+  height: 3px;
+  margin-right: 6px;
+  vertical-align: middle;
+  background: #1456c2;
+}
+.joy-blade::before {
+  background: #b92160;
+}
+.joy-preview {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  flex-wrap: wrap;
+  padding: 20px 0;
+}
+.joy-preview svg {
+  display: block;
+  width: min(100%, 280px);
+  max-height: 340px;
+  background: #e2e8f0;
+  border: 1px solid #94a3b8;
+}
+.joy-preview > div {
+  flex: 1 1 230px;
+}
 .captured-print-alternative > summary {
   padding: 18px;
   cursor: pointer;

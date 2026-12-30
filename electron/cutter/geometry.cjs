@@ -71,6 +71,58 @@ function polygonPath(points) {
     points.map((p, i) => `${i ? 'L' : 'M'} ${p.x.toFixed(6)} ${p.y.toFixed(6)}`).join(' ') + ' Z'
   );
 }
+function pathBounds(value, area) {
+  if (
+    !value ||
+    typeof value.closed !== 'boolean' ||
+    !Array.isArray(value.points) ||
+    value.points.length < (value.closed ? 3 : 2) ||
+    value.points.length > 2000
+  )
+    throw Error('Invalid custom cut path.');
+  let x = Infinity,
+    y = Infinity,
+    right = 0,
+    bottom = 0;
+  for (const p of value.points) {
+    if (
+      !p ||
+      !Number.isFinite(p.x) ||
+      !Number.isFinite(p.y) ||
+      p.x < 0 ||
+      p.y < 0 ||
+      p.x > area.width ||
+      p.y > area.height
+    )
+      throw Error('Invalid custom cut path.');
+    x = Math.min(x, p.x);
+    y = Math.min(y, p.y);
+    right = Math.max(right, p.x);
+    bottom = Math.max(bottom, p.y);
+  }
+  const width = right - x,
+    height = bottom - y;
+  if (Math.hypot(width, height) < 0.05) throw Error('Cut path is too short.');
+  return { x, y, width, height, bottom };
+}
+// Both the preview and the native worker derive feed length from the actual paths.
+function matlessGeometry(contours, material) {
+  if (!Array.isArray(contours) || !contours.length || contours.length > 2000)
+    throw Error('Choose a sheet with 1–2,000 visible paths.');
+  const area = { width: material.width, height: material.maxHeight };
+  let pointCount = 0,
+    height = material.minHeight;
+  for (const contour of contours) {
+    const bounds = pathBounds(contour, area);
+    if (!['pen', 'blade'].includes(contour.tool)) throw Error('Invalid Joy 2 tool.');
+    pointCount += contour.points.length;
+    if (pointCount > 200000) throw Error('Too many cut path points.');
+    height = Math.max(height, bounds.bottom);
+  }
+  const { top, bottom } = material.margins;
+  // Use the same precision as the SVG paths before rounding up for display.
+  return { height, length: Number((height + top + bottom).toFixed(6)) };
+}
 function shapePolygon(shape, bleed = 0) {
   const a = (shape.rotation * Math.PI) / 180,
     c = Math.cos(a),
@@ -143,6 +195,8 @@ function registrationConflicts(shapes, geometry, bleed = 0) {
   return { blocked, clearance };
 }
 module.exports = {
+  pathBounds,
+  matlessGeometry,
   MM_PER_PT,
   REGISTRATION_METRICS,
   polygonPath,

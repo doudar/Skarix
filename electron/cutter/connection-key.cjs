@@ -1,3 +1,4 @@
+const timers = require('node:timers/promises');
 const { getMachineKey } = require('./session-key.cjs');
 
 async function connectionKey(
@@ -26,22 +27,50 @@ async function connectionKey(
     cached: !!saved,
   };
 }
-async function authenticateWithKey(device, record, store, applicationVersion) {
+function isTimeout(error) {
+  return [error?.code, error?.name, error?.message, error].some(
+    (value) => typeof value === 'string' && /timed?[ _-]?out/i.test(value),
+  );
+}
+async function authenticateWithKey(
+  device,
+  record,
+  store,
+  applicationVersion,
+  { machine, signal } = {},
+) {
   try {
-    try {
-      await device.handshakeSkill.establishEncryption(record.key);
-      if ((await device.handshakeSkill.isConnectionEncrypted()) !== true) throw Error();
-    } catch {
-      if (record.cached) {
-        await store.clear();
-        const error = Error('Could not authenticate with the saved cutter key.');
-        error.code = 'RETRY_FRESH_KEY';
-        throw error;
+    for (let attempt = 1; ; attempt++) {
+      signal?.throwIfAborted();
+      let established = false;
+      try {
+        await device.handshakeSkill.establishEncryption(record.key);
+        established = true;
+        signal?.throwIfAborted();
+        if ((await device.handshakeSkill.isConnectionEncrypted()) !== true) throw Error();
+        break;
+      } catch (cause) {
+        signal?.throwIfAborted();
+        // A Joy 2 may be slow to respond on first contact. A timeout doesn't
+        // invalidate its saved key and must never bypass verification.
+        if (machine === 'joy-2' && !established && isTimeout(cause)) {
+          if (attempt >= 3)
+            throw Error('The cutter timed out during authentication. Reconnect and try again.');
+          await timers.setTimeout(1000, undefined, { signal });
+          continue;
+        }
+        if (record.cached) {
+          await store.clear();
+          const error = Error('Could not authenticate with the saved cutter key.');
+          error.code = 'RETRY_FRESH_KEY';
+          throw error;
+        }
+        throw Error(
+          'The cutter connected, but authentication failed. Power it off for 10 seconds, then reconnect with Design Space closed.',
+        );
       }
-      throw Error(
-        'The cutter connected, but authentication failed. Power it off for 10 seconds, then reconnect with Design Space closed.',
-      );
     }
+    signal?.throwIfAborted();
     if (record.cached) return true;
     try {
       return (await store.save(applicationVersion, record.key)) === true;

@@ -48,11 +48,16 @@ const MACHINES = Object.freeze(
     cricut('maker', 'Maker'),
     cricut('joy-2', 'Joy 2', {
       ...bifrost('psyche', 'PsycheDevice', 21),
-      directCut: false,
+      transports: ['ble'],
       generatedPaper: [],
-      mat: { width: 4.5, height: 12 },
-      unavailableReason:
-        'Joy 2 connects directly, but needs a smaller sheet format than the Letter/A4 workflow. Direct cutting is not implemented yet.',
+      mat: undefined,
+      // Smart Vinyl dimensions in mm. The 4 inch minimum feed includes both end margins.
+      matless: Object.freeze({
+        width: 114.3,
+        minHeight: 63.5,
+        maxHeight: 1219.2,
+        margins: Object.freeze({ top: 25.4, left: 12.7, bottom: 12.7, right: 12.7 }),
+      }),
     }),
     cricut('joy-xtra', 'Joy Xtra'),
     cricut('joy', 'Joy', { printThenCut: false, generatedPaper: [] }),
@@ -101,6 +106,8 @@ function isMachine(id) {
 }
 function generatedSheetIssue(id, paper) {
   const machine = getMachine(id);
+  if (machine.matless)
+    return 'Joy 2 cannot use a registered Letter/A4 sheet here. Use Design studio for matless Smart Vinyl.';
   if (!machine.printThenCut)
     return `${machine.name} does not support this registered Print Then Cut workflow.`;
   if (!machine.generatedPaper.includes(paper))
