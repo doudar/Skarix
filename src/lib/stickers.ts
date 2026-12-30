@@ -281,7 +281,17 @@ export function validateStickerProject(value: unknown): StickerProject {
 export function parseStickerProject(text: string): StickerProject {
   if (new TextEncoder().encode(text).byteLength > MAX_STICKER_FILE_BYTES)
     throw new Error('Sticker project exceeds 90 MB.');
-  return validateStickerProject(JSON.parse(text));
+  const value = JSON.parse(text);
+  if (Array.isArray(value?.entries) && !value.kind)
+    throw new Error('This legacy card project is preserved. Open it in CriProx.');
+  return validateStickerProject(value);
+}
+export async function readStickerProjectFile(file: File) {
+  if (file.size > MAX_STICKER_FILE_BYTES) throw new Error('Sticker project exceeds 90 MB.');
+  return {
+    project: parseStickerProject(await file.text()),
+    recentId: `file:stickers:${file.name}:${file.lastModified}`,
+  };
 }
 export function stickerSheets(project: StickerProject): StickerSheet[] {
   const full = stickerTemplate(project.settings);

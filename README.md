@@ -35,7 +35,7 @@ Install the desktop app, open it, and choose **Meet Skarix** to explore an edita
 ## From artwork to cut
 
 1. Choose **Meet Skarix**, **Blank canvas**, or **Open project** on Home.
-2. Create or import artwork in **Design studio**. Use **Add shape**, text and drawing tools, set the physical dimensions, and choose **Trace outline** for a sticker that follows your artwork. Inspect the pink cut line.
+2. Create or import artwork in the **Editor**. Use **Add shape**, text and drawing tools, set the physical dimensions, and choose **Trace outline** for a sticker that follows your artwork. Inspect the pink cut line.
 3. Arrange copies on your sheet and choose the exact machine and material.
 4. Open **Print & cut**. Print marked pages at **actual size / 100%**. For [Joy 2](docs/CRICUT-WORKFLOW.md#joy-2-on-windows), trim each page along the center line or skip printing for matless vinyl.
 5. Review the job, check the material and tools, then start the cutter. Follow the [print and cut guide](docs/CRICUT-WORKFLOW.md) for setup and alignment.

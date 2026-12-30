@@ -62,7 +62,7 @@ export default function PrintCutWorkflow({
     return (
       <div className="print-cut-workflow">
         <header>
-          <p className="eyebrow">Design studio · Experimental</p>
+          <p className="eyebrow">Editor · Experimental</p>
           <h2>Joy 2 · Print &amp; cut</h2>
         </header>
         <JoyCutPanel

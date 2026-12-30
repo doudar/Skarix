@@ -418,7 +418,7 @@ export default function CutterPanel({
                 </p>
               </section>
             ) : (
-              <p>Prepare a matless layout in Design studio to enable a Joy 2 job.</p>
+              <p>Prepare a matless layout in the Editor to enable a Joy 2 job.</p>
             )
           ) : prepared && job && selected ? (
             <section className="cutter-test">

@@ -29,7 +29,7 @@ import {
   fillStickerSheet,
   MAX_STICKER_FILE_BYTES,
   newStickerProject,
-  parseStickerProject,
+  readStickerProjectFile,
   stickerGeometryKey,
   stickerLayoutSettings,
   stickerSheets,
@@ -133,7 +133,7 @@ export default function StickerStudio({
   printRequest: number;
   titleHost: HTMLDivElement | null;
   actionsHost: HTMLDivElement | null;
-  request?: { sequence: number; project?: StickerProject };
+  request?: { sequence: number; project?: StickerProject; recentId?: string };
   onDraft?: (project: StickerProject) => void;
   onRemember?: (project: StickerProject, fresh?: boolean | string) => Promise<void>;
   onAiOpen?: (fresh?: boolean) => void;
@@ -276,6 +276,7 @@ export default function StickerStudio({
     }
   }
   const lastPersisted = useRef(project);
+  const [draftUnavailable, setDraftUnavailable] = useState(false);
   const settings = stickerLayoutSettings(project.settings, project.machine),
     template = stickerTemplate(project.settings),
     sheets = stickerSheets(project),
@@ -299,7 +300,13 @@ export default function StickerStudio({
     if (!loaded || busy || !request || request.sequence === handledRequest.current) return;
     handledRequest.current = request.sequence;
     void run('Opening sticker project…', async () => {
-      await applyStickerProject(request.project ?? newStickerProject());
+      if (
+        !(await applyStickerProject(
+          request.project ?? newStickerProject(),
+          request.recentId ?? true,
+        ))
+      )
+        return;
       setDesigner(undefined);
       setView('edit');
     });
@@ -398,16 +405,24 @@ export default function StickerStudio({
           setProject(next);
           setSelected(next.artwork[0]?.id || '');
           if (next.capture) {
-            const captured = await captureStickerProfile(
-              base64ToBytes(next.capture.pdf),
-              next,
-              next.capture.name,
-            );
-            if (active) setProfile(captured);
+            try {
+              const captured = await captureStickerProfile(
+                base64ToBytes(next.capture.pdf),
+                next,
+                next.capture.name,
+              );
+              if (active) setProfile(captured);
+            } catch (error) {
+              if (active) setMessage(`Could not restore captured marks. ${String(error)}`);
+            }
           }
         }
-      } catch (error) {
-        if (active) setMessage(`Draft or captured marks could not be restored: ${String(error)}`);
+      } catch {
+        if (active) {
+          // A later write must never replace a draft that this window couldn't read.
+          setDraftUnavailable(true);
+          setMessage('Could not restore the local draft. Check for another open Skarix window.');
+        }
       } finally {
         if (active) {
           setLoaded(true);
@@ -420,7 +435,7 @@ export default function StickerStudio({
     };
   }, []);
   useEffect(() => {
-    if (!loaded || project === lastPersisted.current) return;
+    if (!loaded || draftUnavailable || project === lastPersisted.current) return;
     lastPersisted.current = project;
     let active = true;
     setSaved('Saving local draft…');
@@ -430,13 +445,13 @@ export default function StickerStudio({
         if (active) setSaved('Draft saved on this device');
       },
       () => {
-        if (active) setSaved('Autosave failed — use Save file');
+        if (active) setSaved('Autosave failed. Use Save to keep your changes.');
       },
     );
     return () => {
       active = false;
     };
-  }, [project, loaded]);
+  }, [project, loaded, draftUnavailable]);
 
   async function layoutAction(action: 'arrange' | 'fill', id?: string) {
     if (busy || !loaded || layoutTask.current) return;
@@ -546,13 +561,10 @@ export default function StickerStudio({
     );
   }
   async function openProject(file: File) {
-    if (file.size > MAX_STICKER_FILE_BYTES) throw new Error('Sticker project exceeds 90 MB.');
-    const next = parseStickerProject(await file.text());
-    if (project.artwork.length) await onRemember?.(project);
-    await applyStickerProject(next);
-    await onRemember?.(next, `file:stickers:${file.name}:${file.lastModified}`);
+    const { project, recentId } = await readStickerProjectFile(file);
+    await applyStickerProject(project, recentId);
   }
-  async function applyStickerProject(next: StickerProject) {
+  async function applyStickerProject(next: StickerProject, recent: true | string) {
     next = validateStickerProject(next);
     let captured: RegistrationProfile | undefined;
     if (next.capture)
@@ -561,12 +573,26 @@ export default function StickerStudio({
         next,
         next.capture.name,
       );
+    if (project.artwork.length) {
+      try {
+        await onRemember?.(project);
+      } catch {
+        if (
+          !window.confirm(
+            'Skarix could not save a recent copy of the current project. Open the other project anyway? Cancel to save your work first.',
+          )
+        )
+          return false;
+      }
+    }
     commit(next);
     setSelectedSticker(-1);
     setProfile(captured);
     setSelected(next.artwork[0]?.id || '');
     setPage(0);
     setMessage('Opened local sticker file, including its artwork and any verified capture.');
+    await onRemember?.(next, recent);
+    return true;
   }
   async function saveFile() {
     const data = JSON.stringify(validateStickerProject(project));
@@ -578,11 +604,15 @@ export default function StickerStudio({
       setMessage(
         result ? 'Saved sticker file with embedded artwork and captured marks.' : 'Save cancelled.',
       );
-      if (result) await onRemember?.(project);
+      if (!result) return;
     } else {
       download(new Blob([data], { type: 'application/json' }), name);
       setMessage('Sticker file downloaded.');
+    }
+    try {
       await onRemember?.(project);
+    } catch {
+      setMessage('File saved. Recent projects is unavailable.');
     }
   }
   function designArtwork(id?: string) {
@@ -657,7 +687,7 @@ export default function StickerStudio({
               disabled={!!busy || !loaded || !!designer}
               onChange={(e) => commit({ ...project, name: e.target.value })}
             />
-            <span className="local-badge">LOCAL DRAFT</span>
+            <span className="local-badge">{draftUnavailable ? 'AUTOSAVE OFF' : 'LOCAL DRAFT'}</span>
           </>,
           titleHost,
         )}
@@ -1473,7 +1503,10 @@ export default function StickerStudio({
           </button>
         )}
         <span role="status" aria-live="polite">
-          {busy || message || saved}
+          {busy ||
+            (draftUnavailable
+              ? `${message} Autosave is off. Use Save to keep your changes.`
+              : message || saved)}
         </span>
         <span className="muted">
           Ctrl Z · Undo &nbsp; Ctrl Y · Redo &nbsp; Ctrl X / C / V · Cut / Copy / Paste &nbsp;

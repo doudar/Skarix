@@ -6,7 +6,9 @@ Skarix — Open Source Cutting Studio — is based on CriProx by Chris Engle and
 
 Home offers a blank canvas, **Meet Skarix**, the continuing draft, and recent projects. The starter has a 100 × 100 mm rounded-square Aurora logo with ten editable layers: the badge, lighting, mint and coral chevrons, divider, textured wordmark and tagline. It uses no downloaded artwork.
 
-The starter loads automatically only when no saved draft exists. Opening it explicitly preserves the previous project in Recents. Blank projects stay blank when reopened. Save portable `.skarix.json` files for durable storage.
+The starter loads automatically only when no saved draft exists. Opening it explicitly preserves the previous project in Recents. Blank projects stay blank when reopened.
+
+You can still open a project file from Home or the **Editor** when **Recent projects** is unavailable. If Skarix shows **AUTOSAVE OFF**, use **Save** to keep a portable `.skarix.json` copy before switching projects or closing the app. Run one copy of Skarix at a time to avoid conflicts over local storage.
 
 Existing sticker projects remain readable. Legacy card projects can be exported from Home, including the last autosaved card draft even if it never appeared in Recents or the managed library. Recovery exports leave the stored draft unchanged. Their editing workspace and online catalogs are removed. User files, prior application storage and installation identifiers are preserved.
 

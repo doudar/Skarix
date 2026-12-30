@@ -10,6 +10,9 @@ import { newStickerProject } from '../src/lib/stickers';
 import { projectFromDefaults, FACTORY_PROJECT_DEFAULTS } from '../src/lib/project-defaults';
 
 test('Home and navigation share named workspace definitions', () => {
+  assert.equal(workspaceName('stickers'), 'Editor');
+  assert.equal(WORKSPACES[0].name, workspaceName('stickers'));
+  assert.equal(WORKSPACES[0].action, 'Open editor');
   assert.equal(workspaceName('cards'), 'Preserved legacy project');
   assert.equal(new Set(WORKSPACES.map((w) => w.id)).size, WORKSPACES.length);
   for (const w of WORKSPACES) assert.ok(w.name && w.description && w.action);

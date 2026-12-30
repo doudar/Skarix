@@ -4,7 +4,7 @@ Skarix retains CriProx's shared design, print, material, and cutting tools. Expl
 
 ## Prepare a design
 
-1. Open **Design studio**. Use **Meet Skarix** for an editable example or import artwork.
+1. On Home, choose **Meet Skarix** for an editable example or open the **Editor** to import artwork.
 2. Choose a machine and set physical artwork dimensions. For registered printing, choose Letter or A4 paper. For **Joy 2**, follow [Joy 2 on Windows](#joy-2-on-windows).
 3. Arrange copies, inspect **Show cuts**, and check the contours. To follow a transparent image, select the artwork, open **Edit design**, and choose **Trace outline**.
 4. Choose a material and review pressure and passes. **Manage materials** retains cached Design Space materials and local presets.
@@ -59,7 +59,7 @@ Quit Design Space before connecting in Skarix. After an update, select the same 
 
 ## Joy 2 on Windows
 
-In **Design studio → Sheet setup**, choose **Joy 2**. Direct control requires the Windows desktop app and Bluetooth LE. For first-time setup, follow the Design Space prompts, then close Design Space before connecting in Skarix. Both workflows are experimental and still need hardware testing in Skarix. Start with a small design. See the [Joy 2 quick start guide](https://help.cricut.com/hc/en-us/articles/36545520180887-Cricut-Joy-2-Quick-Start-Guide).
+In **Editor → Sheet setup**, choose **Joy 2**. Direct control requires the Windows desktop app and Bluetooth LE. For first-time setup, follow the Design Space prompts, then close Design Space before connecting in Skarix. Both workflows are experimental and still need hardware testing in Skarix. Start with a small design. See the [Joy 2 quick start guide](https://help.cricut.com/hc/en-us/articles/36545520180887-Cricut-Joy-2-Quick-Start-Guide).
 
 ### Joy 2 Print Then Cut
 

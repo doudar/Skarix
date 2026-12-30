@@ -1,6 +1,7 @@
 import { run as runSaveCancellationTests } from './editor-save-cancellation.browser';
 import { run as runAiSettingsTests } from './ai-settings.browser';
 import { run as runJoyCutTests } from './joy-cut.browser';
+import { run as runProjectOpenTests } from './project-open.browser';
 import { createRoot } from 'react-dom/client';
 import StickerDesigner, { type StickerDesignerController } from '../src/components/StickerDesigner';
 import { newDesign, newElement, type StickerDesign } from '../src/lib/sticker-design';
@@ -195,6 +196,7 @@ export async function run() {
   return [
     ...(await runAiSettingsTests()),
     ...(await runSaveCancellationTests()),
+    ...(await runProjectOpenTests()),
     ...(await runJoyCutTests()),
     'PASS repeated copy hit testing selects editable source',
     'PASS group collapse/expand and child selection',
