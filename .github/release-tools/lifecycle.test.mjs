@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { installerNames } from './lib.mjs';
 
-test('publication waits for complete installers, resumes a draft, and leaves a published release intact', (t) => {
+test('release publisher entry point', async (t) => {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'skarix-release-lifecycle-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const run = (...args) =>
@@ -46,105 +47,195 @@ test('publication waits for complete installers, resumes a draft, and leaves a p
   writeFileSync(path.join(prepared, 'metadata.json'), JSON.stringify(metadata));
   writeFileSync(path.join(prepared, 'notes.md'), 'Release notes');
   const stateFile = path.join(directory, 'state.json');
-  writeFileSync(stateFile, JSON.stringify({ head: base, tagged: false, release: null, calls: [] }));
-  const preload = path.join(directory, 'mock-github.mjs');
-  // Run the production entry point with real Git/file operations. Only GitHub
-  // requests and commands that contact GitHub are replaced; no credentials or
-  // network access are used by this test.
-  writeFileSync(
-    preload,
-    `
-import assert from 'node:assert/strict';
-import childProcess from 'node:child_process';
-import { syncBuiltinESMExports } from 'node:module';
-import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
-import path from 'node:path';
-const metadata = ${JSON.stringify(metadata)};
-const stateFile = ${JSON.stringify(stateFile)};
-const state = JSON.parse(readFileSync(stateFile, 'utf8'));
-const save = () => writeFileSync(stateFile, JSON.stringify(state));
-const original = childProcess.execFileSync;
-childProcess.execFileSync = (command, args, options) => {
-  if (command === 'git' && args.includes('push')) {
-    assert.ok(args.includes('--atomic'));
-    assert.ok(args.includes(metadata.sha + ':refs/heads/main'));
-    state.calls.push('push'); state.head = metadata.sha; state.tagged = true; save();
-    return '';
-  }
-  if (command === 'gh') {
-    assert.deepEqual(args.slice(0, 3), ['release', 'upload', metadata.tag]);
-    assert.equal(state.release.draft, true);
-    state.calls.push('upload'); save();
-    if (process.env.FAIL_UPLOAD === 'true') throw new Error('Simulated upload interruption');
-    return '';
-  }
-  return original(command, args, options);
-};
-syncBuiltinESMExports();
-globalThis.fetch = async (url, options) => {
-  const route = new URL(url).pathname.replace('/repos/doudar/Skarix/', '') + new URL(url).search;
-  state.calls.push((options.method || 'GET') + ' ' + route); save();
-  let value;
-  if (route === 'git/ref/tags/' + metadata.tag) value = state.tagged ? { object: { sha: metadata.sha } } : null;
-  else if (route === 'git/ref/heads/main') value = { object: { sha: state.head } };
-  else if (route === 'releases/tags/' + metadata.tag) value = state.release;
-  else if (route === 'releases' && options.method === 'POST') {
-    assert.ok(state.tagged, 'tag must be pushed before creating a release');
-    value = state.release = { id: 1, ...JSON.parse(options.body) };
-    assert.equal(value.draft, true); assert.equal(value.name, metadata.tag); save();
-  } else if (route === 'releases/1/assets?per_page=100') {
-    value = readdirSync(process.env.ASSETS_DIR).map(name => ({ name, state: 'uploaded', size: readFileSync(path.join(process.env.ASSETS_DIR, name)).length }));
-  } else if (route === 'releases/1' && options.method === 'PATCH') {
-    assert.ok(state.calls.includes('upload'));
-    Object.assign(state.release, JSON.parse(options.body)); value = state.release; save();
-  } else throw new Error('Unexpected GitHub request: ' + route);
-  return new Response(JSON.stringify(value), { status: value === null ? 404 : 200 });
-};
-`,
-  );
+  const preload = new URL('./fixtures/github.mjs', import.meta.url).href;
   const publish = fileURLToPath(new URL('./publish.mjs', import.meta.url));
-  const execute = (extra = {}) =>
-    execFileSync(process.execPath, ['--import', pathToFileURL(preload).href, publish], {
+  const installers = installerNames(metadata.version);
+  const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
+  const files = Object.fromEntries(installers.map((name) => [name, name]));
+  files['SHA256SUMS.txt'] = [...installers]
+    .sort()
+    .map((name) => hash(name) + '  ' + name + '\n')
+    .join('');
+  files['SOURCE.txt'] =
+    `Repository: https://github.com/doudar/Skarix\nCommit: ${metadata.sha}\nCI source: ${base}\nUnsigned installers.\n`;
+  const complete = Object.entries(files).map(([name, bytes]) => ({
+    name,
+    size: Buffer.byteLength(bytes),
+    digest: 'sha256:' + hash(bytes),
+    state: 'uploaded',
+  }));
+  const draft = {
+    id: 504483795,
+    tag_name: metadata.tag,
+    target_commitish: metadata.sha,
+    name: metadata.tag,
+    draft: true,
+    prerelease: false,
+    body: 'Release notes',
+    assets: complete,
+  };
+  const empty = { ...draft, id: 504512251, assets: [] };
+  const pinned = ['--release-id', String(draft.id)];
+  const verify = ['--verify-only', ...pinned];
+  const patch = 'PATCH releases/' + draft.id;
+  const upload = 'POST releases/' + draft.id + '/assets';
+
+  function runPublisher(state, { args = [], failure = false } = {}) {
+    writeFileSync(
+      stateFile,
+      JSON.stringify({ head: metadata.sha, tag: metadata.sha, releases: [], ...state, calls: [] }),
+    );
+    const result = spawnSync(process.execPath, ['--import', preload, publish, ...args], {
       cwd: directory,
       env: {
         ...process.env,
         GITHUB_REPOSITORY: 'doudar/Skarix',
+        GH_TOKEN: 'fixture-token',
+        GITHUB_TOKEN: '',
         PREPARED_DIR: prepared,
         ASSETS_DIR: assets,
-        ...extra,
       },
       encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: 15_000,
     });
-  assert.throws(() => execute(), /exactly the three/);
-  assert.deepEqual(
-    JSON.parse(readFileSync(stateFile)).calls,
-    [],
-    'incomplete installers must not contact GitHub',
+    assert.ifError(result.error);
+    assert.doesNotMatch(result.stderr, /AssertionError|Unexpected GitHub request|ReferenceError/);
+    assert.equal(result.status, failure ? 1 : 0, result.stderr || result.stdout);
+    const remote = JSON.parse(readFileSync(stateFile, 'utf8'));
+    return { ...remote, writes: remote.calls.filter((call) => !call.startsWith('GET ')) };
+  }
+
+  await t.test('no network access before installer validation', () => {
+    const failed = runPublisher({}, { failure: true });
+    assert.deepEqual(failed.calls, []);
+  });
+  for (const name of installers) writeFileSync(path.join(assets, name), files[name]);
+
+  await t.test(
+    'a lost POST response resumes at the next missing file without a second push',
+    () => {
+      const interrupted = runPublisher(
+        { head: base, tag: null, dropUpload: true },
+        { failure: true },
+      );
+      assert.deepEqual(interrupted.writes, ['push', 'POST releases', upload]);
+      assert.equal(interrupted.releases[0].draft, true);
+      assert.equal(interrupted.releases[0].assets.length, 1);
+      const retry = runPublisher({
+        releases: interrupted.releases,
+        failures: ['EPIPE', 'UND_ERR_SOCKET'],
+      });
+      assert.deepEqual(retry.writes, [upload, upload, upload, upload, patch]);
+      assert.deepEqual(retry.failures, []);
+      assert.equal(retry.releases[0].draft, false);
+      const byName = (a, b) => a.name.localeCompare(b.name);
+      assert.deepEqual(retry.releases[0].assets.sort(byName), [...complete].sort(byName));
+      const published = runPublisher({ releases: [empty, ...retry.releases] });
+      assert.deepEqual(published.writes, []);
+    },
   );
-  for (const name of installerNames(metadata.version)) writeFileSync(path.join(assets, name), name);
-  assert.throws(() => execute({ FAIL_UPLOAD: 'true' }), /Simulated upload interruption/);
-  let state = JSON.parse(readFileSync(stateFile));
-  assert.equal(state.tagged, true);
-  assert.equal(state.release.draft, true, 'an interrupted upload must remain unpublished');
-  // A retry downloads fresh installer artifacts, without generated manifests.
-  for (const name of ['SHA256SUMS.txt', 'SOURCE.txt']) rmSync(path.join(assets, name));
-  execute();
-  state = JSON.parse(readFileSync(stateFile));
-  assert.equal(state.release.draft, false);
-  assert.equal(state.release.name, metadata.tag);
-  assert.equal(
-    state.calls.filter((call) => call === 'push').length,
-    1,
-    'a retry must reuse the existing tag',
-  );
-  for (const name of ['SHA256SUMS.txt', 'SOURCE.txt']) rmSync(path.join(assets, name));
-  const uploads = state.calls.filter((call) => call === 'upload').length;
-  execute();
-  state = JSON.parse(readFileSync(stateFile));
-  assert.equal(
-    state.calls.filter((call) => call === 'upload').length,
-    uploads,
-    'published assets must never be overwritten',
-  );
+
+  await t.test('persistent asset GET disconnects leave all uploads in a recoverable draft', () => {
+    const failures = ['EPIPE', 'UND_ERR_SOCKET', 'EPIPE', 'UND_ERR_SOCKET'];
+    const stopped = runPublisher({ failures }, { failure: true });
+    assert.deepEqual(stopped.writes, ['POST releases', ...Array(5).fill(upload)]);
+    assert.deepEqual(stopped.failures, ['UND_ERR_SOCKET']);
+    assert.equal(stopped.releases[0].draft, true);
+    // The populated draft falls on page two, behind an empty same-tag draft.
+    const others = Array.from({ length: 99 }, (_, i) => ({
+      ...empty,
+      id: i + 1,
+      tag_name: 'other-' + i,
+    }));
+    const state = { releases: [empty, ...others, ...stopped.releases] };
+    const verified = runPublisher(state, { args: verify });
+    assert.deepEqual(verified.writes, []);
+    assert.ok(verified.calls.includes('GET releases/' + draft.id + '/assets'));
+    for (const args of [[], pinned]) {
+      const recovered = runPublisher(state, { args });
+      assert.deepEqual(recovered.writes, [patch]);
+      assert.equal(recovered.releases.at(-1).draft, false);
+      assert.deepEqual(recovered.releases[0], empty);
+    }
+  });
+
+  await t.test('lost create and publish responses never repeat accepted writes', () => {
+    const created = runPublisher({ dropCreate: true }, { failure: true });
+    assert.deepEqual(created.writes, ['POST releases']);
+    const finished = runPublisher(
+      { releases: created.releases, dropPublish: true },
+      { failure: true },
+    );
+    assert.deepEqual(finished.writes, [...Array(5).fill(upload), patch]);
+    const retry = runPublisher({ releases: finished.releases });
+    assert.deepEqual(retry.writes, []);
+    assert.equal(retry.releases[0].draft, false);
+  });
+
+  await t.test('a conflicting Git tag prevents every mutation', () => {
+    const refused = runPublisher({ tag: base, releases: [draft] }, { failure: true });
+    assert.deepEqual(refused.writes, []);
+  });
+
+  await t.test('a newer main commit prevents an untagged build from publishing', () => {
+    const skipped = runPublisher({ head: 'a'.repeat(40), tag: null });
+    assert.deepEqual(skipped.writes, []);
+  });
+
+  await t.test('strict recovery never recreates a missing tag', () => {
+    for (const args of [pinned, verify]) {
+      const refused = runPublisher({ tag: null, releases: [draft] }, { args, failure: true });
+      assert.deepEqual(refused.writes, []);
+    }
+  });
+
+  await t.test('verification requires an explicit draft ID', () => {
+    const refused = runPublisher({}, { args: ['--verify-only'], failure: true });
+    assert.deepEqual(refused.calls, []);
+  });
+
+  for (const changed of ['tag', 'release', 'digest', 'draft selection']) {
+    await t.test('refuses to publish if the ' + changed + ' changes during upload', () => {
+      const partial = { ...draft, assets: complete.slice(0, 4) };
+      const refused = runPublisher({ releases: [partial], changed }, { failure: true });
+      assert.deepEqual(refused.writes, [upload]);
+      assert.equal(refused.releases[0].draft, true);
+    });
+  }
+
+  const incomplete = { ...draft, assets: complete.slice(0, 3) };
+  const withAsset = (index, patch) => ({
+    ...draft,
+    assets: complete.map((asset, i) => (index === i ? { ...asset, ...patch } : asset)),
+  });
+  for (const [reason, releases, args] of [
+    ['multiple populated drafts', [draft, { ...incomplete, id: empty.id }]],
+    ['ambiguous pinned draft', [draft, { ...draft, id: empty.id }], pinned],
+    ['two empty drafts', [empty, { ...draft, assets: [] }]],
+    ['wrong commit', [{ ...draft, target_commitish: base }]],
+    ['conflicting target on the empty duplicate', [draft, { ...empty, target_commitish: base }]],
+    ['a prerelease', [{ ...draft, prerelease: true }]],
+    ['a different title', [{ ...draft, name: 'Manual draft' }]],
+    ['changed release notes', [{ ...draft, body: 'Edited by a maintainer' }]],
+    ['different pinned ID', [draft, empty], ['--release-id', String(empty.id)]],
+    ['missing pinned draft', [], pinned],
+    ['incomplete pinned draft', [incomplete], pinned],
+    ['incomplete verification', [incomplete], verify],
+    [
+      'unknown extra file',
+      [{ ...draft, assets: [...complete, { ...complete[0], name: 'extra' }] }],
+    ],
+    ['duplicate filename', [{ ...draft, assets: [...complete, complete[0]] }]],
+    ['same-size wrong installer', [withAsset(0, { digest: complete[1].digest })]],
+    ['wrong checksum file', [withAsset(3, { digest: complete[1].digest })]],
+    ['missing asset digest', [withAsset(4, { digest: null })], verify],
+    ['incomplete server upload', [withAsset(1, { state: 'starter' })]],
+    ['wrong asset size', [withAsset(0, { size: 0 })]],
+  ]) {
+    await t.test('refuses writes for ' + reason, () => {
+      const refused = runPublisher({ releases }, { args, failure: true });
+      assert.deepEqual(refused.writes, []);
+      assert.deepEqual(refused.releases, releases);
+    });
+  }
 });
