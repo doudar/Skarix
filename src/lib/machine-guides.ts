@@ -19,7 +19,8 @@ export type GuideRect = { x: number; y: number; width: number; height: number };
 export function machineGuide(machine: Machine, paper: Settings['paper']) {
   const page = paper === 'letter' ? { width: 215.9, height: 279.4 } : { width: 210, height: 297 };
   const model = getMachine(machine);
-  const optical = model.generatedPaper.includes(paper);
+  // Joy 2 print sheets are repacked into independent halves during preparation.
+  const optical = !model.matless && model.generatedPaper.includes(paper);
   const width =
     model.matless?.width ?? (optical ? (paper === 'letter' ? 7.44 : 7.2) * 25.4 : page.width);
   const height = optical ? (paper === 'letter' ? 9.94 : 10.62) * 25.4 : page.height;

@@ -733,7 +733,7 @@ export default function StickerStudio({
           aria-pressed={view === 'print'}
           onClick={() => setView('print')}
         >
-          {project.machine === 'joy-2' ? 'Draw & cut' : 'Print then cut'}
+          {project.machine === 'joy-2' ? 'Print & cut' : 'Print then cut'}
         </button>
       </nav>
       <fieldset
@@ -1036,7 +1036,7 @@ export default function StickerStudio({
                 <div className="segmented">
                   <button className="selected" type="button">
                     <Layers3 size={14} />{' '}
-                    {project.machine === 'joy-2' ? 'Vinyl layout' : 'Print sheet'}
+                    {project.machine === 'joy-2' ? 'Sheet layout' : 'Print sheet'}
                   </button>
                 </div>
                 <ZoomControl value={zoom} onChange={setZoom} />
@@ -1081,9 +1081,7 @@ export default function StickerStudio({
                 <span>
                   {project.settings.areaWidth} × {project.settings.areaHeight} mm layout
                 </span>
-                <span>
-                  {project.machine === 'joy-2' ? 'Matless' : `${project.settings.dpi} DPI print`}
-                </span>
+                <span>{project.settings.dpi} DPI print</span>
               </div>
             </WorkspacePanel>
             <WorkspacePanel kind="settings-panel">
@@ -1101,16 +1099,16 @@ export default function StickerStudio({
                     })
                   }
                 />
-                {project.machine === 'joy-2' ? (
+                <PaperOptions
+                  value={project.settings.paper}
+                  units="mm"
+                  onChange={(paper) => update({ ...project.settings, paper })}
+                />
+                {project.machine === 'joy-2' && (
                   <p className="field-note">
-                    Smart Vinyl · 114.3 mm cutting width. Use Auto arrange to fit the paths.
+                    Choose Matless or Print Then Cut in Print &amp; cut. Paper size applies only to
+                    printed stickers.
                   </p>
-                ) : (
-                  <PaperOptions
-                    value={project.settings.paper}
-                    units="mm"
-                    onChange={(paper) => update({ ...project.settings, paper })}
-                  />
                 )}
                 <div className="settings-divider" />
                 <CutSettingsControls

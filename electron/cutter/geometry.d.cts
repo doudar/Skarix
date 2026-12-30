@@ -9,6 +9,12 @@ export const REGISTRATION_METRICS: {
   clearance: number;
   printBleed: number;
 };
+export const JOY_REGISTRATION_METRICS: typeof REGISTRATION_METRICS & { opening: number };
+export function joyPrintArea(paper: string): RectMm;
+export function validateJoyPrintPath(
+  path: { closed: boolean; points: PointMm[] },
+  area: RectMm,
+): RectMm;
 export function registrationGeometry(
   machine: string,
   paper: string,

@@ -27,7 +27,7 @@ test('renderer and native pressure mapping agree for both materials and enforce 
     assert.throws(() => resolveCutSettings({ ...settings, ...patch }), /Invalid/);
 });
 
-function fixture() {
+function fixture(withScan = false) {
   const names = [
     'PrintThenCutFiducialScanStarted',
     'PrintThenCutFiducialScanCompleted',
@@ -49,10 +49,8 @@ function fixture() {
       n,
       class {
         error: any;
-        result: any;
         constructor(error?: any) {
           this.error = error;
-          this.result = error;
         }
       },
     ]),
@@ -63,7 +61,12 @@ function fixture() {
     removed = 0,
     cancelled = 0,
     resumed = 0;
-  const config = { tools: new Map(), builder: {}, initialTools: new Set() };
+  const config = {
+    tools: new Map(),
+    builder: {},
+    initialTools: new Set(),
+    ptcConfig: withScan ? {} : undefined,
+  };
   const done = new Promise<void>((resolve) => {
     finish = resolve;
   });
@@ -197,7 +200,9 @@ test('registered sheets start once after measurement and require successful opti
     assert.equal(f.counts().resumed, 2);
     if (scan !== undefined) {
       await f.emit('PrintThenCutFiducialScanStarted');
-      await f.emit('PrintThenCutFiducialScanCompleted', { isSuccess: () => scan });
+      await f.emit('PrintThenCutFiducialScanCompleted', undefined, {
+        result: { isSuccess: () => scan },
+      });
     }
     if (scan === false) {
       await f.emit('WaitingForPrintThenCutRestart');
@@ -234,18 +239,114 @@ const joy = {
   matlessHeight: 100,
 };
 
-test('Joy 2 refuses a scan or a failed activation without starting the job', async () => {
+const joySheet = {
+  ...settings,
+  machine: 'joy-2',
+  cutMaterial: 'joy-2-sticker-paper',
+  cutPasses: 2,
+};
+
+test('Joy 2 refuses mismatched scan modes or a failed activation before starting the job', async () => {
   const f = fixture();
   await assert.rejects(
     startPressureTest({ ...f, settings: joy, requireScan: true }),
-    /cannot scan/,
+    /registration scan/,
   );
+  await assert.rejects(startPressureTest({ ...f, settings: joySheet }), /registration scan/);
+  await assert.rejects(
+    startPressureTest({ ...f, settings: joySheet, requireScan: true }),
+    /scan mode/,
+  );
+  const scanned = fixture(true);
+  await assert.rejects(startPressureTest({ ...scanned, settings: joy }), /scan mode/);
+  assert.equal(scanned.counts().started, 0);
+  assert.deepEqual(scanned.active, []);
   f.device.uxStateMachineSkill.enterActiveState = async () => {
     throw Error('activation failed');
   };
   await assert.rejects(startPressureTest({ ...f, settings: joy }), /activation failed/);
   assert.equal(f.counts().removed, 1);
   assert.equal(f.counts().started, 0);
+});
+
+test('Joy 2 loads a registered mat automatically and ejects it after a confirmed scan and cut', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = fixture(true);
+  const messages: string[] = [];
+  const phases: string[] = [];
+  const job = await startPressureTest({
+    ...f,
+    settings: { ...joySheet, feed: 'matted' },
+    requireScan: true,
+    autoStart: true,
+    onUpdate: (m: string) => messages.push(m),
+    onPhase: (p: string) => phases.push(p),
+  });
+  assert.deepEqual(f.active, [true]);
+  await f.emit('WaitingForMaterialLoad');
+  assert.match(messages.at(-1)!, /mat.*half sheet/);
+  t.mock.timers.tick(99);
+  assert.equal(f.counts().resumed, 0);
+  t.mock.timers.tick(1);
+  assert.equal(f.counts().resumed, 1);
+  await f.emit('WaitingForMaterialMeasurement');
+  await f.emit('WaitingForPlotStart');
+  assert.equal(f.counts().resumed, 3);
+  await f.emit('PrintThenCutFiducialScanStarted');
+  await f.emit('PrintThenCutFiducialScanCompleted', undefined, {
+    result: { isSuccess: () => true },
+  });
+  await f.emit('PlotStarted');
+  assert.deepEqual(phases, ['scanning', 'cutting']);
+  await f.emit('PlotCompleted');
+  await f.emit('WaitingForMaterialUnload');
+  assert.match(messages.at(-1)!, /Ejecting the mat/);
+  assert.doesNotMatch(messages.join(' '), /vinyl|button/i);
+  t.mock.timers.tick(99);
+  assert.equal(f.counts().resumed, 3);
+  t.mock.timers.tick(1);
+  assert.equal(f.counts().resumed, 4);
+  await f.emit('Finished');
+  f.finish();
+  assert.deepEqual(await job.done, { cancelled: false });
+  assert.deepEqual(f.active, [true, false]);
+});
+
+test('Joy 2 cancels once if registration fails, needs a retry or was never confirmed', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const event of [
+    'PrintThenCutFiducialScanCompleted',
+    'WaitingForPrintThenCutRestart',
+    'PlotStarted',
+    'PlotCompleted',
+    'WaitingForMaterialUnload',
+  ]) {
+    const f = fixture(true);
+    const job = await startPressureTest({
+      ...f,
+      settings: joySheet,
+      requireScan: true,
+      autoStart: true,
+    });
+    await f.emit('WaitingForMaterialLoad');
+    await f.emit('PrintThenCutFiducialScanStarted');
+    await f.emit(event, undefined, { result: { isSuccess: () => false } });
+    await new Promise(setImmediate);
+    assert.equal(f.counts().cancelled, 1, `Missing cancellation after ${event}`);
+    await f.emit('WaitingForPrintThenCutRestart');
+    await f.emit('PlotPaused');
+    await assert.rejects(job.resume(), /not ready/);
+    await f.emit('WaitingForPlotStart');
+    await f.emit('PlotCompleted');
+    await f.emit('WaitingForMaterialUnload');
+    await new Promise(setImmediate);
+    t.mock.timers.tick(200);
+    assert.equal(f.counts().cancelled, 1);
+    assert.equal(f.counts().resumed, 0);
+    f.finish();
+    await assert.rejects(job.done, /registration scan/);
+    assert.deepEqual(f.active, [true, false]);
+  }
 });
 
 test('Joy 2 feeds after each load and unload callback and waits for a manual tool swap', async (t) => {
@@ -345,13 +446,14 @@ test('Joy 2 cancels after a rejected feed and cannot report success', async (t) 
   await f.emit('WaitingForMaterialLoad');
   t.mock.timers.tick(100);
   await f.emit('PlotCompleted');
+  await new Promise(setImmediate);
   assert.equal(f.counts().cancelled, 1);
   f.finish();
   await assert.rejects(job.done, /did not confirm/);
   assert.deepEqual(f.active, [true, false]);
 });
 
-test('mat users keep button-based feeding and no Joy 2 activation', async (t) => {
+test('Explore 5 keeps button-based feeding and no Joy 2 activation', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const f = fixture();
   const job = await startPressureTest({ ...f, settings });

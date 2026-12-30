@@ -334,13 +334,15 @@ process.on('message', async (request) => {
         onPhase: (phase) => publish({ phase }),
       });
       activeJob = job;
-      const matless = !!selectedMachine.matless;
+      const matless = job.feed === 'matless';
       publish({
         status: 'cutting',
         cutSettings: job.resolved,
         message: matless
           ? 'Feed Smart Vinyl straight under the guides. Joy 2 will load and measure it automatically.'
-          : 'Job ready. Load the printed sheet on the mat. Registration scanning and cutting will follow measurement.',
+          : selectedMachine.id === 'joy-2'
+            ? `Feed mat ${request.sheetIndex + 1} under the guides, arrow first. Joy 2 will measure it and scan the printed marks.`
+            : 'Job ready. Load the printed sheet on the mat. Registration scanning and cutting will follow measurement.',
       });
       jobDeadline = setTimeout(
         () => {

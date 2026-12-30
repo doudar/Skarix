@@ -47,6 +47,7 @@ test('Joy 2 trims unused sheet edges, preserving spacing, rotations and feed len
   assert.equal(result.draws, 0);
   const native = getProvider(model).validateJob(result.job, 0, model);
   assert.equal(native.settings.matlessHeight, result.geometry.height);
+  assert.equal(native.settings.feed, 'matless');
   assert.equal(native.scan, undefined);
   assert.equal(native.resolved.pressureGrams, 60);
   assert.equal(native.resolved.passes, 1);
@@ -98,7 +99,7 @@ test('Joy 2 auto arrange uses the vinyl width and never generates optical guides
   const packed = prepareJoyJob(arranged, stickerSheets(arranged)[0], 'cut');
   assert.ok(packed.width <= 114.3);
   for (const paper of ['letter', 'a4'] as const) {
-    assert.ok(generatedSheetIssue('joy-2', paper));
+    assert.equal(generatedSheetIssue('joy-2', paper), '');
     assert.equal(machineGuide('joy-2', paper).marks.length, 0);
   }
   const old = validateLibrary({
@@ -124,6 +125,11 @@ test('native matless jobs reject unsupported tools, registration, unsafe setting
     (j: any) => (j.paper = 'letter'),
     (j: any) => (j.registrationMode = 'generated'),
     (j: any) => (j.settings.cutPasses = 6),
+    (j: any) =>
+      Object.assign(
+        j.settings,
+        selectMaterial(BUILTIN_MATERIALS.find((p) => p.id === 'joy-2-sticker-paper')!),
+      ),
     (j: any) => (j.settings.cutProfile.machineId = 24),
     (j: any) => (j.settings.cutProfile.blade = 'deepCut'),
     (j: any) => (j.settings.cutProfile.pressures = [251]),

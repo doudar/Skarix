@@ -161,7 +161,7 @@ test('sheet cuts validate prepared geometry and readiness and allow pause, resum
   await close;
 });
 
-test('Joy 2 supports matless cutting over BLE and cannot run registered jobs', async () => {
+test('Joy 2 supports registration over BLE and rejects another cutter’s sheets', async () => {
   const f = fixture();
   const machine = 'joy-2';
   await assert.rejects(
@@ -172,7 +172,7 @@ test('Joy 2 supports matless cutting over BLE and cannot run registered jobs', a
   f.reply({ status: 'connected', encrypted: true });
   const state = await connect;
   assert.equal(state.capabilities.cut, true);
-  assert.equal(state.capabilities.registrationScan, false);
+  assert.equal(state.capabilities.registrationScan, true);
   assert.equal(state.experimental, true);
   const registered = require('./fixtures/sheet-job.cjs')();
   await assert.rejects(

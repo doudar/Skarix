@@ -63,8 +63,7 @@ export default function PrintCutWorkflow({
       <div className="print-cut-workflow">
         <header>
           <p className="eyebrow">Design studio · Experimental</p>
-          <h2>Joy 2 · Draw and cut without a mat</h2>
-          <p>Choose a Joy 2 Smart Vinyl profile. This job skips printing and registration.</p>
+          <h2>Joy 2 · Print &amp; cut</h2>
         </header>
         <JoyCutPanel
           project={generatedInput.project}

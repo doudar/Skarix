@@ -73,10 +73,10 @@ export function MachineGuideLegend({
   if (guide.matless)
     return (
       <div className="machine-guide-legend" role="status">
-        <strong>{guide.name} · Smart Vinyl</strong>
+        <strong>{guide.name} · Matless guide</strong>
         <span>
-          Auto arrange fits paths within {guide.matless.width} mm. Preview the trimmed layout in
-          Print &amp; cut.
+          Auto arrange fits Smart Vinyl within {guide.matless.width} mm. Print Then Cut arranges
+          stickers separately on numbered half sheets.
         </span>
       </div>
     );

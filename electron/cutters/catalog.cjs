@@ -49,8 +49,7 @@ const MACHINES = Object.freeze(
     cricut('joy-2', 'Joy 2', {
       ...bifrost('psyche', 'PsycheDevice', 21),
       transports: ['ble'],
-      generatedPaper: [],
-      mat: undefined,
+      mat: { width: 4.5, height: 12 },
       // Smart Vinyl dimensions in mm. The 4 inch minimum feed includes both end margins.
       matless: Object.freeze({
         width: 114.3,
@@ -106,8 +105,6 @@ function isMachine(id) {
 }
 function generatedSheetIssue(id, paper) {
   const machine = getMachine(id);
-  if (machine.matless)
-    return 'Joy 2 cannot use a registered Letter/A4 sheet here. Use Design studio for matless Smart Vinyl.';
   if (!machine.printThenCut)
     return `${machine.name} does not support this registered Print Then Cut workflow.`;
   if (!machine.generatedPaper.includes(paper))

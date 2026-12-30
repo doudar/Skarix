@@ -1,11 +1,12 @@
 import { createRoot } from 'react-dom/client';
+import { useState } from 'react';
 import PrintCutWorkflow from '../src/components/PrintCutWorkflow';
 import { DISCONNECTED_CUTTER, type CutterState } from '../src/lib/cutter';
 import { newDesign, newElement } from '../src/lib/sticker-design';
 import { appendSticker, newStickerProject } from '../src/lib/stickers';
 
 async function waitFor(test: () => unknown, message: string) {
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 250; i++) {
     if (test()) return;
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
@@ -34,19 +35,25 @@ export async function run() {
     transport: 'ble',
     encrypted: true,
     status: 'connected',
-    capabilities: { ...DISCONNECTED_CUTTER.capabilities, cut: true },
+    capabilities: { ...DISCONNECTED_CUTTER.capabilities, cut: true, registrationScan: true },
   };
   const unexpected = async () => {
     throw Error('Unexpected cutter action');
   };
   const jobs: [string, number, boolean][] = [];
+  let notify: (state: CutterState) => void = unexpected;
   let connection = '',
     resumed = false;
   window.skarix = {
     platform: 'win32',
     cutter: {
       state: async () => ({ ...DISCONNECTED_CUTTER, supported: true }),
-      onState: () => () => {},
+      onState: (callback) => {
+        notify = callback;
+        return () => {
+          notify = unexpected;
+        };
+      },
       keyStatus: async () => ({ available: true }),
       connectSaved: async (transport, machine) => {
         connection = `${machine}/${transport}`;
@@ -143,8 +150,114 @@ export async function run() {
       throw Error('Unexpected matless draw and cut job');
     button('Resume')!.click();
     await waitFor(() => resumed && button('Pause'), 'Tool change did not resume');
+    if (!button('Print Then Cut')?.matches(':disabled')) throw Error('Active job must lock modes');
+    notify(connected);
+    await waitFor(() => !button('Print Then Cut')?.matches(':disabled'), 'Mode stayed locked');
+
+    function Stickers() {
+      const [value, setValue] = useState(() => {
+        const p = newStickerProject();
+        const canvas = document.createElement('canvas');
+        canvas.getContext('2d')!.fillRect(0, 0, 70, 145);
+        p.machine = 'joy-2';
+        Object.assign(p.settings, {
+          cutMaterial: 'joy-2-smart-vinyl',
+          areaWidth: 100,
+          width: 70,
+          height: 145,
+        });
+        p.artwork = [{ id: 'a', name: 'Label', image: canvas.toDataURL() }];
+        p.items = ['a', 'a'];
+        return p;
+      });
+      return (
+        <PrintCutWorkflow
+          kind="stickers"
+          machine={value.machine}
+          count={value.items.length}
+          generated
+          generatedInput={{ kind: 'stickers', project: value }}
+          paper={value.settings.paper}
+          jobKey="joy-print"
+          prepareLabel="Prepare"
+          onPrepare={unexpected}
+          cutSettings={value.settings}
+          onCutSettingsChange={(patch) =>
+            setValue({ ...value, settings: { ...value.settings, ...patch } })
+          }
+        />
+      );
+    }
+    root.render(<Stickers />);
+    await waitFor(
+      () =>
+        host.querySelector('option[value="cut"]')?.closest('select')?.value === 'cut' &&
+        button('Print Then Cut'),
+      'New project not ready',
+    );
+    button('Print Then Cut')!.click();
+    await waitFor(
+      () => button('Prepare print sheets')?.disabled === false,
+      'Cannot prepare Joy 2 sheets',
+    );
+    button('Prepare print sheets')!.click();
+    const mat = () => host.querySelector<HTMLSelectElement>('[aria-label="Mat to cut"]');
+    await waitFor(() => {
+      const issue = host.querySelector('.generated-print-panel > [role="alert"]');
+      if (issue) throw Error(issue.textContent || 'Failed to prepare printed halves');
+      return mat()?.options.length === 2;
+    }, 'Expected two numbered printed halves');
+    await waitFor(
+      () =>
+        host.querySelector<HTMLCanvasElement>('.pdf-page-preview canvas')?.style.visibility ===
+          'visible' || host.querySelector('.pdf-preview-status.error-box'),
+      'PDF preview missing',
+    );
+    const previewError = host.querySelector('.pdf-preview-status.error-box');
+    if (previewError) throw Error('Preview failed: ' + previewError.textContent);
+    if (
+      !button('Print sheets…') ||
+      !button('Cut mat')?.disabled ||
+      !mat()!.options[1].text.includes('PDF page 1 · right half')
+    )
+      throw Error('Unexpected print or mat selection');
+    const checks = () =>
+      host.querySelectorAll<HTMLInputElement>('.cutter-test input[type="checkbox"]');
+    async function confirmMat() {
+      checks()[0].click();
+      await waitFor(() => !checks()[1].disabled, 'Material confirmation unavailable');
+      checks()[1].click();
+      await waitFor(() => button('Cut mat')?.disabled === false, 'Mat not ready');
+    }
+    await confirmMat();
+    mat()!.value = '1';
+    mat()!.dispatchEvent(new Event('change', { bubbles: true }));
+    await waitFor(
+      () => !checks()[0].checked && !checks()[1].checked && button('Cut mat')?.disabled,
+      'Changing halves must reset confirmation',
+    );
+    await confirmMat();
+    notify({ ...connected, capabilities: { ...connected.capabilities, registrationScan: false } });
+    await waitFor(() => button('Cut mat')?.disabled, 'A scan is required to cut printed halves');
+    notify(connected);
+    await waitFor(() => button('Cut mat')?.disabled === false, 'Cannot send confirmed mat');
+    button('Cut mat')!.click();
+    await waitFor(() => jobs.length === 2, 'Missing Joy 2 mat job');
+    const [printed, matIndex, matReady] = jobs[1];
+    const printedJob = JSON.parse(printed);
+    if (
+      matIndex !== 1 ||
+      !matReady ||
+      printedJob.origin !== 'piece-top-left' ||
+      printedJob.sheets[matIndex].half !== 'right' ||
+      printedJob.registrationMode !== 'generated' ||
+      printedJob.cutSettings.material !== 'joy-2-sticker-paper' ||
+      printedJob.cutSettings.passes !== 2
+    )
+      throw Error('Incorrect printed half or material settings');
     return [
       'PASS Joy 2 previews, confirms and sends a mixed matless job over BLE and resumes after a tool change',
+      'PASS Joy 2 previews a paired PDF, resets confirmation per mat and sends the selected printed half only with scan support',
     ];
   } finally {
     root.unmount();

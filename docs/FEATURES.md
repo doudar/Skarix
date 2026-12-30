@@ -40,7 +40,10 @@ Undo/redo and clipboard shortcuts work in the active editor. Delete removes a se
 
 For registered cutting, choose a machine, Letter or A4 paper and material settings. **Print & cut** prepares marked pages and matching contours. Inspect the preview, print at actual size, and use the matching job.
 
-On Windows, [Joy 2](CRICUT-WORKFLOW.md#joy-2-without-a-mat) can draw or cut sticker contours directly on Smart Vinyl without a mat. Preview each sheet at its original dimensions, then cut all paths, draw all paths, or draw open paths before cutting closed ones. The machine pauses for a tool swap in mixed jobs. This experimental workflow skips printing and registration.
+[Joy 2 on Windows](CRICUT-WORKFLOW.md#joy-2-on-windows) offers two experimental workflows over Bluetooth LE. Both still need hardware testing in Skarix.
+
+- **Print Then Cut** arranges stickers at their original size and rotation on numbered halves of Letter or A4 paper. Trim the page down the center and load one half at a time on a 4.5 × 12 inch LightGrip mat. Each half has its own registration marks and matching contours.
+- **Matless** sends contours directly to Smart Vinyl. Cut all paths, draw all paths, or draw open paths before cutting closed ones. Mixed jobs pause for a tool swap.
 
 The machine selector lists individual Cricut models, including **Explore 5**, without putting the operating system in the model name. Explore 5 retains its verified USB workflow. Maker 5 has experimental direct connection and registered cutting. Other models remain selectable with an explanation of the missing driver or sheet format. Model-specific keys, materials and jobs cannot be substituted across cutters. Explore 5 also supports macOS BLE connection and cutting using the inspected Design Space runtime. Connection, authentication, homing and cutting have been physically tested on a Mac. See [Print & cut](CRICUT-WORKFLOW.md).
 

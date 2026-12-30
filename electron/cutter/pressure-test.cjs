@@ -1,11 +1,16 @@
 // Material snapshots are validated again before creating native machine commands.
 const { materialForSettings, passPressures, directCutIssue } = require('./materials.cjs');
 const { bifrostMachine } = require('./bifrost-device.cjs');
+const { registrationGeometry, JOY_REGISTRATION_METRICS } = require('./geometry.cjs');
 const PEN_GRAMS = 60;
-function resolveCutSettings(settings, machine = settings?.machine ?? 'explore-5') {
+function resolveCutSettings(
+  settings,
+  machine = settings?.machine ?? 'explore-5',
+  feed = settings?.feed,
+) {
   const profile = materialForSettings(settings || {}),
     pressures = passPressures(settings);
-  const issue = directCutIssue(settings, machine);
+  const issue = directCutIssue(settings, machine, feed);
   if (issue) throw Error(issue);
   return Object.freeze({
     material: settings.cutMaterial,
@@ -32,28 +37,49 @@ function pressurePasses(T, pressures) {
 function createPressurePassSettings(T, settings) {
   return pressurePasses(T, resolveCutSettings(settings).passPressures);
 }
+// Joy 2 feeds both carriers automatically. Only a job without a scan uses loose vinyl.
+function plotMaterial(settings, requireScan) {
+  const machine = bifrostMachine(settings?.machine ?? 'explore-5');
+  const matless = requireScan ? undefined : machine.matless;
+  if (settings?.feed !== undefined && settings.feed !== (matless ? 'matless' : 'matted'))
+    throw Error('Invalid material feed for this job.');
+  if (!matless && (settings?.matlessHeight !== undefined || settings?.drawPathCount !== undefined))
+    throw Error('Matless height and pen paths cannot be used with a registration scan or a mat.');
+  if (
+    matless &&
+    (!Number.isFinite(settings.matlessHeight) ||
+      settings.matlessHeight < matless.minHeight ||
+      settings.matlessHeight > matless.maxHeight)
+  )
+    throw Error('Invalid matless height. Printed sheets require a registration scan.');
+  return { machine, matless, joy: machine.id === 'joy-2' };
+}
+function validJoyScan(machine, scan) {
+  const { thickness, clearance, printBleed } = JOY_REGISTRATION_METRICS;
+  if (scan?.thickness !== thickness || scan.padding !== clearance + printBleed) return false;
+  return machine.generatedPaper.some((paper) => {
+    const { page, frame } = registrationGeometry(machine.id, paper);
+    return (
+      page.width === scan.page?.width &&
+      page.height === scan.page?.height &&
+      ['x', 'y', 'width', 'height'].every((key) => frame[key] === scan.frame?.[key])
+    );
+  });
+}
 async function buildPressurePlot(api, settings, paths, scan) {
-  const resolved = resolveCutSettings(settings);
-  const machine = bifrostMachine(settings.machine ?? 'explore-5');
-  const { matless } = machine;
+  const { machine, matless, joy } = plotMaterial(settings, scan !== undefined);
+  if (joy && !matless && !validJoyScan(machine, scan))
+    throw Error('Invalid Joy 2 registration scan. Prepare the printed half sheet again.');
+  const resolved = resolveCutSettings(settings, machine.id, matless ? 'matless' : 'matted');
   const { matlessHeight, drawPathCount = 0 } = settings;
   if (
     !Array.isArray(paths) ||
     !paths.length ||
     !Number.isInteger(drawPathCount) ||
     drawPathCount < 0 ||
-    drawPathCount > paths.length ||
-    (!matless && (drawPathCount || matlessHeight !== undefined))
+    drawPathCount > paths.length
   )
     throw Error('Invalid cut or pen paths for this machine.');
-  if (
-    matless &&
-    (scan ||
-      !Number.isFinite(matlessHeight) ||
-      matlessHeight < matless.minHeight ||
-      matlessHeight > matless.maxHeight)
-  )
-    throw Error('Invalid matless height or unsupported registration scan.');
   const { Bifrost: B, Tesseract: T, CriGeo: G } = api;
   const move = (speed, accel) =>
     new T.MovementSettings3D(
@@ -61,9 +87,7 @@ async function buildPressurePlot(api, settings, paths, scan) {
       new T.AccelerationVector3DMeasurement(new T.Vector3D(accel, accel, 150)),
     );
   const requested = materialForSettings(settings).motion;
-  const motion = matless
-    ? [4, 20, 6, 30].map((limit, i) => Math.min(limit, requested[i]))
-    : requested;
+  const motion = joy ? [4, 20, 6, 30].map((limit, i) => Math.min(limit, requested[i])) : requested;
   const cutting = move(motion[0], motion[1]),
     travel = move(motion[2], motion[3]);
   const tool = (type, action) =>
@@ -128,7 +152,7 @@ async function buildPressurePlot(api, settings, paths, scan) {
     new T.VelocityMeasurement(3.5),
     new T.AccelerationMeasurement(13),
   );
-  config.bladeAlignmentPressure = T.WeightMeasurement.fromGrams(matless ? 40 : 70);
+  config.bladeAlignmentPressure = T.WeightMeasurement.fromGrams(joy ? 40 : 70);
   config.bladeAlignmentMovementConfig = B.MovementConfig.create(travel, cutting);
   if (scan) {
     const mm = (value) => T.LengthMeasurement.fromValue(value, T.UnitLength.millimeters);
@@ -174,14 +198,15 @@ async function startPressureTest({
   autoStart = false,
   onPhase = () => {},
 }) {
-  const matless = !!bifrostMachine(settings?.machine ?? 'explore-5').matless;
-  if (matless && requireScan) throw Error('The Joy 2 matless workflow cannot scan printed sheets.');
+  const { joy, matless } = plotMaterial(settings, requireScan);
   if (settings?.materialReady !== true)
     throw Error('The cutter requires prepared material and the correct tools.');
   const before = await device.moveSkill.getCarriageStatus();
   if (before.carriageState !== 'idle' || before.queuedMovesCount !== 0)
     throw Error('The cutter must be idle before starting a cut.');
   const { config, resolved } = await build(api, settings);
+  if (joy && !!config.ptcConfig !== requireScan)
+    throw Error('Could not confirm the correct registration scan mode for Joy 2.');
   config.initialTools = await device.toolSkill.getInitialTools(config.tools, config.builder);
   if (!config.initialTools?.size)
     throw Error('Could not resolve the initial tools for this cutter.');
@@ -196,16 +221,26 @@ async function startPressureTest({
     paused = false;
   const canResume = () => !cancelled && !failed && !finished && !paused;
   let feedStep, feedTimer;
+  function failJob(message) {
+    if (failed || cancelled || finished) return;
+    failed = true;
+    clearTimeout(feedTimer);
+    onUpdate(message);
+    const cancel = () => {
+      if (!cancelled && !finished) void device.plotJob.cancel().catch(() => {});
+    };
+    // Joy 2 may still be waiting to unload. Cancel after the callback returns,
+    // without resuming any failed operation.
+    if (joy) setImmediate(cancel);
+    else cancel();
+  }
   async function advanceJob() {
     if (!canResume()) return;
     try {
       await device.plotJob.resume();
     } catch (error) {
-      if (!matless) throw error;
-      if (cancelled || finished) return;
-      failed = true;
-      onUpdate('Could not advance the Joy 2 job. Cancelling…');
-      void device.plotJob.cancel().catch(() => {});
+      if (!joy) throw error;
+      failJob('Could not advance the Joy 2 job. Cancelling…');
     }
   }
   // Joy 2 has no Load button. The engine accepts load/eject only after the callback returns.
@@ -215,7 +250,9 @@ async function startPressureTest({
     feedTimer = setTimeout(advanceJob, 100);
   }
   const messages = {
-    WaitingForMaterialLoad: 'Load the mat using the cutter’s Load button.',
+    WaitingForMaterialLoad: joy
+      ? 'Feed the mat with the printed half sheet under the guides. Joy 2 will load it automatically.'
+      : 'Load the mat using the cutter’s Load button.',
     WaitingForMaterialMeasurement: 'Mat loaded. Preparing to measure it…',
     WaitingForPlotStart: autoStart
       ? 'Mat measured. Starting registration scan and cut…'
@@ -223,7 +260,9 @@ async function startPressureTest({
     MaterialMeasurementStarted: 'Measuring the loaded mat…',
     PlotStarted: `Cutting: ${resolved.pressureGrams} g, ${resolved.passes} pass(es)…`,
     PlotPaused: 'Paused. Choose Resume or Cancel in Skarix.',
-    WaitingForMaterialUnload: 'Unload the mat using the cutter’s button.',
+    WaitingForMaterialUnload: joy
+      ? 'Ejecting the mat…'
+      : 'Unload the mat using the cutter’s button.',
     WaitingForUserAction: 'The cutter needs attention. Check the blade and machine indicators.',
     ...(matless && {
       WaitingForMaterialLoad:
@@ -238,17 +277,19 @@ async function startPressureTest({
   // Bifrost awaits this callback through its WASM Promise bridge, including terminal events.
   const token = await device.plotJob.registerEventsCallback(async (event) => {
     if (cancelled || finished) return;
-    if (matless) {
+    if (joy) {
       if (failed && !(event instanceof E.Finished)) return;
       if (event.error && !(event instanceof E.Finished)) {
-        failed = true;
-        clearTimeout(feedTimer);
-        onUpdate('Joy 2 reported an error. Cancelling the job…');
-        // A failed plot can still wait for an unload command. Cancel once the SDK
-        // has released its callback, without resuming any failed operation.
-        setImmediate(() => {
-          if (!cancelled && !finished) void device.plotJob.cancel().catch(() => {});
-        });
+        failJob('Joy 2 reported an error. Cancelling the job…');
+        return;
+      }
+      if (
+        !scanned &&
+        (event instanceof E.PlotStarted ||
+          event instanceof E.PlotCompleted ||
+          event instanceof E.WaitingForMaterialUnload)
+      ) {
+        failJob('Joy 2 did not confirm registration. Cancelling the job…');
         return;
       }
       if (event instanceof E.WaitingForMaterialLoad) {
@@ -268,17 +309,18 @@ async function startPressureTest({
       }
     }
     if (requireScan && event instanceof E.PrintThenCutFiducialScanStarted) {
+      clearTimeout(feedTimer);
+      feedStep = 'scan';
+      scanned = false;
       onPhase('scanning');
       onUpdate('Scanning the printed registration marks…');
     }
     if (requireScan && event instanceof E.PrintThenCutFiducialScanCompleted) {
-      scanned = event.result?.isSuccess() === true;
+      scanned = event.result?.isSuccess?.() === true;
       if (!scanned) {
-        failed = true;
-        onUpdate(
+        failJob(
           'Registration scan failed. Cancelling without cutting. Check the printed marks and sheet placement.',
         );
-        void device.plotJob.cancel().catch(() => {});
       } else onUpdate('Registration marks found. Cutting the matching contours…');
     }
     if (
@@ -286,11 +328,7 @@ async function startPressureTest({
       E.WaitingForPrintThenCutRestart &&
       event instanceof E.WaitingForPrintThenCutRestart
     ) {
-      if (!failed) {
-        failed = true;
-        void device.plotJob.cancel().catch(() => {});
-      }
-      onUpdate(
+      failJob(
         'Registration scan needs a retry. This job is cancelled; inspect the marks before preparing another cut.',
       );
     }
@@ -349,14 +387,14 @@ async function startPressureTest({
     if (
       event instanceof E.WaitingForMaterialMeasurement &&
       canResume() &&
-      (!matless || !feedStep || feedStep === 'load')
+      (!joy || !feedStep || feedStep === 'load')
     ) {
       clearTimeout(feedTimer);
       feedStep = 'measure';
       await advanceJob();
     }
   });
-  if (matless) {
+  if (joy) {
     try {
       await device.uxStateMachineSkill.enterActiveState();
     } catch (error) {
@@ -383,7 +421,7 @@ async function startPressureTest({
       finished = true;
       clearTimeout(feedTimer);
       token?.unregister();
-      if (matless) await device.uxStateMachineSkill.exitActiveState();
+      if (joy) await device.uxStateMachineSkill.exitActiveState();
     }
   })();
   return {
@@ -398,7 +436,7 @@ async function startPressureTest({
         throw Error('The cutter is not ready to resume.');
       paused = false;
       onPhase('working');
-      if (matless) onUpdate('Resuming the Joy 2 job…');
+      if (joy) onUpdate('Resuming the Joy 2 job…');
       await device.plotJob.resume();
     },
     async startCut() {

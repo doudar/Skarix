@@ -29,8 +29,10 @@ export default function CutSettingsControls({
   value,
   onChange,
   machine = 'explore-5',
+  feed,
 }: {
   machine?: string;
+  feed?: 'matless' | 'matted';
   value: CutSettings;
   onChange: (patch: Partial<CutSettings>) => void;
 }) {
@@ -89,11 +91,13 @@ export default function CutSettingsControls({
     (p) =>
       p.id === selected.id ||
       ((machine !== 'joy-2' || p.machineId === family) &&
+        !(feed === 'matted' && p.id === 'joy-2-smart-vinyl') &&
+        !(feed === 'matless' && p.id === 'joy-2-sticker-paper') &&
         `${p.name} ${p.category} ${p.machineName} ${p.bladeName}`
           .toLowerCase()
           .includes(search.toLowerCase())),
   );
-  const issue = directCutIssue(value, machine);
+  const issue = directCutIssue(value, machine, feed);
   async function importAll() {
     setBusy(true);
     setError('');
@@ -207,6 +211,8 @@ export default function CutSettingsControls({
         </select>
       </div>
       <p className="field-note material-pressure">
+        {selected.id === 'joy-2-sticker-paper' &&
+          'The preset is intended to cut through the backing. Test on scrap first. '}
         <strong>{passPressures(value).join(' / ')} g</strong> · pressure for each pass. Editing Cut
         pressure sets every pass to that value. Extra passes repeat the final pressure. Saved with
         this project and cut job.
@@ -361,7 +367,7 @@ function MaterialManager({
                   ? selected.machineName
                   : `Cricut ${getMachine(machine).name}`,
               blade: 'dragKnife',
-              bladeName: 'Fine-Point Blade',
+              bladeName: machine === 'joy-2' ? 'Joy Blade' : 'Fine-Point Blade',
               pressure: 80,
               passes: 1,
               pressures: [80],
