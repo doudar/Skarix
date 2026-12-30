@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.23.0](https://github.com/doudar/Skarix/compare/v0.22.0...v0.23.0) (2026-12-30)
+
+
+### Features
+
+* draw and cut Smart Vinyl without a mat on Cricut Joy 2 ([8831da2](https://github.com/doudar/Skarix/commit/8831da2d150ca472df8bca679c9e1946587ceb84))
+* print and cut stickers on numbered half sheets with Cricut Joy 2 ([474b379](https://github.com/doudar/Skarix/commit/474b37922978775d29be9707145e4f85fb28647b))
+* print and cut stickers or draw and cut Smart Vinyl with Cricut Joy 2 ([16608b4](https://github.com/doudar/Skarix/commit/16608b4251823e437d420613b0f55124519bf189))
+
+
+### Bug Fixes
+
+* keep cutter connections working across compatible Design Space updates ([34a669b](https://github.com/doudar/Skarix/commit/34a669b0f3a16472f28d5c4e9893ea1e1d56192c))
+* keep fresh and customized starters available in Recent projects ([29141a3](https://github.com/doudar/Skarix/commit/29141a38d1a02ce110249f0d86ec772233291d88))
+* open saved projects from Home or the Editor when recent projects are unavailable ([555b428](https://github.com/doudar/Skarix/commit/555b428c85885bf7af971a1b4aa5cb40b295357d))
+
 ## [0.22.0](https://github.com/doudar/Skarix/compare/v0.21.2...v0.22.0) (2026-12-30)
 
 
