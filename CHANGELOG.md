@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.23.1](https://github.com/doudar/Skarix/compare/v0.23.0...v0.23.1) (2026-12-30)
+
+
+### Other Changes
+
+* publish the tested installers for every merged pull request ([#24](https://github.com/doudar/Skarix/issues/24)) ([260bb2c](https://github.com/doudar/Skarix/commit/260bb2c1ed67ac89f879f7d0a24abc298a61e348))
+
 ## [0.23.0](https://github.com/doudar/Skarix/compare/v0.22.0...v0.23.0) (2026-12-30)
 
 
