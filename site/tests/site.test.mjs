@@ -82,6 +82,7 @@ test('homepage feature summaries are derived from the README table and fail on d
   assert.deepEqual(featureCards(content), [
     { title: 'New feature', description: 'A helpful description.' },
   ]);
+  assert.deepEqual(featureCards(content.replaceAll('\n', '\r\n')), featureCards(content));
   assert.throws(() => featureCards('## Something else'), /missing/);
   assert.throws(() => featureCards('## Why Skarix?\nEmpty'), /missing or empty/);
 });
@@ -159,10 +160,13 @@ test('feature documentation gate requires a guide update and permits explicit ma
     needsDocumentation({ title: 'chore(deps): update tooling', files: ['package.json'] }),
     false,
   );
-  assert.equal(
-    needsDocumentation({ title: 'feat(site): add website', files: ['site/build.mjs'] }),
-    false,
-  );
+});
+
+test('website features require an app guide update only when the app also changes', () => {
+  const title = 'feat(site): add a download page';
+  const files = ['site/build.mjs', 'docs/assets/skarix-home.png'];
+  assert.equal(needsDocumentation({ title, files }), false);
+  assert.equal(needsDocumentation({ title, files: [...files, 'src/App.tsx'] }), true);
 });
 
 test('release headings use custom names or existing feature subjects before fixes', () => {

@@ -13,8 +13,13 @@ setup. Website changes should pass `npm ci --prefix site`, `npm test --prefix si
 build. Use `npm run build --prefix site -- --offline` when release API access is unavailable.
 
 Use human-readable Conventional Commit subjects and PR titles. Release Please manages version
-files and `CHANGELOG.md`; do not edit them by hand. Describe the actual user-visible result in
-feature and fix subjects because those subjects become the public release notes.
+files and `CHANGELOG.md`. Do not edit them by hand. Describe the user-visible result in the PR
+title because it becomes part of the public release notes.
+
+Every PR merged into `main` produces a release after checks pass, including website and
+documentation changes. The default version bump is a patch. A `feat:` title (including a scoped
+title such as `feat(site):`) bumps the minor version. A `!` before the title's colon or a
+`BREAKING CHANGE:` footer in the PR description bumps the major version.
 
 Keep the main GitHub release title as the version tag (for example, `v0.14.0`). Use descriptive
 titles in release-note headings, website summaries, and other places that introduce the release.
@@ -24,9 +29,3 @@ implementation terms. For example, prefer "make updates easier from inside CriPr
 "add verified downloads and installer handoff". Keep Conventional Commit prefixes for automation,
 but make the subject itself suitable for public release notes. Apply this preference when preparing
 future commits, PR titles, and releases so the wording does not need to be rewritten afterward.
-
-Website changes must never trigger an application release or appear in application release notes.
-Use non-breaking `chore(site):`, `docs(site):`, or `style(site):` commits and PR titles for website
-work, including screenshots and website workflows. Never use `feat(site):`, `fix(site):`, `perf(site):`,
-`!`, or breaking-change footers. Keep app behavior changes in a separate PR. Release Please excludes
-commits confined to `site/` and `docs/assets/`, and CI checks website PR titles as an additional guard.

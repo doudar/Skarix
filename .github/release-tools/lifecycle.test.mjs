@@ -111,6 +111,22 @@ test('release publisher entry point', async (t) => {
   });
   for (const name of installers) writeFileSync(path.join(assets, name), files[name]);
 
+  await t.test('new releases identify the PR and macOS signing in SOURCE.txt', () => {
+    const file = path.join(prepared, 'metadata.json');
+    writeFileSync(file, JSON.stringify({ ...metadata, pr: 24 }));
+    try {
+      const result = runPublisher({ head: base, tag: null });
+      const source = result.releases[0].assets.find((asset) => asset.name === 'SOURCE.txt');
+      const text = files['SOURCE.txt'].replace(
+        'Unsigned installers.',
+        'Pull request: https://github.com/doudar/Skarix/pull/24\nSigned and notarized macOS app. Unsigned Windows and Linux installers.',
+      );
+      assert.equal(source.digest, 'sha256:' + hash(text));
+    } finally {
+      writeFileSync(file, JSON.stringify(metadata));
+    }
+  });
+
   await t.test(
     'a lost POST response resumes at the next missing file without a second push',
     () => {
@@ -177,9 +193,27 @@ test('release publisher entry point', async (t) => {
     assert.deepEqual(refused.writes, []);
   });
 
-  await t.test('a newer main commit prevents an untagged build from publishing', () => {
-    const skipped = runPublisher({ head: 'a'.repeat(40), tag: null });
-    assert.deepEqual(skipped.writes, []);
+  await t.test('a later merge before or during the push keeps both releases possible', () => {
+    const newer = 'a'.repeat(40);
+    for (const state of [{ head: newer }, { head: base, advanceDuringPush: newer }]) {
+      const published = runPublisher({ ...state, tag: null });
+      assert.deepEqual(published.writes, [
+        'push tag',
+        'POST releases',
+        ...Array(5).fill(upload),
+        patch,
+      ]);
+      assert.equal(published.head, newer);
+      assert.equal(published.tag, metadata.sha);
+      assert.equal(published.releases[0].draft, false);
+    }
+  });
+
+  await t.test('a source removed from main cannot be tagged', () => {
+    for (const status of ['behind', 'diverged']) {
+      const refused = runPublisher({ status, tag: null }, { failure: true });
+      assert.deepEqual(refused.writes, []);
+    }
   });
 
   await t.test('strict recovery never recreates a missing tag', () => {

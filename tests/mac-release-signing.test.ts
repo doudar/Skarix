@@ -130,13 +130,20 @@ test('signature, ticket, and Gatekeeper failures stop release verification', () 
 
 test('release workflow scopes Apple secrets to the Mac signing step and gates publication', async () => {
   const workflow = await readFile(
-    new URL('../.github/workflows/release.yml', import.meta.url),
+    new URL('../.github/workflows/skarix-ci.yml', import.meta.url),
     'utf8',
   );
-  assert.match(workflow, /name: Build unsigned installer\s+if: matrix.platform != 'macos'/);
   assert.match(
     workflow,
-    /name: Sign, notarize, and verify macOS release installer\s+if: matrix.platform == 'macos'\s+run: npm run package:mac:release/,
+    /name: Build unsigned installer\s+if: env.RELEASE_SHA != '' && matrix.platform != 'macos'/,
+  );
+  const signing = workflow
+    .split(/\r?\n      - /)
+    .find((step) => step.startsWith('name: Sign, notarize'));
+  assert.ok(signing);
+  assert.match(
+    signing,
+    /if: github.event_name == 'push' && env.RELEASE_SHA != '' && matrix.platform == 'macos'\s+run: node scripts\/package-mac-release\.cjs/,
   );
   for (const name of [
     'MAC_CSC_LINK',
@@ -144,8 +151,38 @@ test('release workflow scopes Apple secrets to the Mac signing step and gates pu
     'APPLE_ID',
     'APPLE_APP_SPECIFIC_PASSWORD',
     'APPLE_TEAM_ID',
-  ])
-    assert.ok(workflow.includes(`secrets.${name}`));
-  assert.match(workflow, /needs: \[prepare, installers\]/);
+  ]) {
+    assert.ok(signing.includes(`secrets.${name}`));
+    assert.ok(!workflow.replace(signing, '').includes(`secrets.${name}`));
+  }
+  assert.match(workflow, /needs: \[workflows, studio, docs\]/);
   assert.doesNotMatch(workflow, /continue-on-error: true/);
+});
+
+test('main queues every merge and publishes the tested matrix artifacts once', async () => {
+  const workflow = await readFile(
+    new URL('../.github/workflows/skarix-ci.yml', import.meta.url),
+    'utf8',
+  );
+  assert.match(workflow, /push:\s+branches: \[main\]/);
+  assert.match(workflow, /^  queue: max$/m);
+  assert.doesNotMatch(workflow, /cancel-in-progress: true|workflow_run:|pull_request_target:/);
+  assert.match(
+    workflow,
+    /github.repository == 'doudar\/Skarix' && github.event_name == 'push' && github.ref == 'refs\/heads\/main'\s+run: node .github\/release-tools\/prepare.mjs/,
+  );
+  const [checks, publish] = workflow.split('  publish:');
+  assert.doesNotMatch(checks, /contents: write/);
+  assert.equal(checks.match(/- run: npm run build$/gm)?.length, 1);
+  assert.doesNotMatch(checks, /npm run package/);
+  assert.match(checks, /if: env.RELEASE_SHA == ''\s+run: npx --no-install electron-builder --dir/);
+  assert.match(checks, /electron-builder --x64 --publish never/);
+  assert.match(checks, /name: release-installer-\$\{\{ matrix.platform \}\}/);
+  assert.match(
+    publish,
+    /if: github.event_name == 'push' && needs.workflows.outputs.release_sha != ''/,
+  );
+  assert.match(publish, /pattern: release-installer-\*/);
+  assert.match(publish, /node .github\/release-tools\/publish.mjs/);
+  assert.doesNotMatch(publish, /npm (ci|test|run)|electron-builder/);
 });

@@ -162,7 +162,7 @@ export function markdown(content, { source = 'README.md', base = '/', headingPre
 }
 
 export function section(content, heading) {
-  const lines = content.split('\n');
+  const lines = content.split(/\r?\n/);
   const start = lines.findIndex((line) => line === `## ${heading}`);
   if (start < 0) throw new Error(`README is missing the "${heading}" section used by the website.`);
   const next = lines.findIndex((line, index) => index > start && /^## /.test(line));

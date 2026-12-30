@@ -1,98 +1,154 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { Manifest } from 'release-please';
-import { assertReleaseTarget, checksumInstallers, installerNames, pinHistory } from './lib.mjs';
+import { assertReleaseTarget, checksumInstallers, installerNames } from './lib.mjs';
 
-const root = fileURLToPath(new URL('../../', import.meta.url));
-const source = 'a'.repeat(40);
-const previous = 'b'.repeat(40);
-const quiet = { debug() {}, info() {}, warn() {}, error() {} };
-
-async function candidates(commits) {
-  const github = {
-    repository: { owner: 'doudar', repo: 'Skarix', defaultBranch: 'main' },
-    async getFileJson(file, ref) {
-      return JSON.parse((await this.getFileContentsOnBranch(file, ref)).parsedContent);
-    },
-    async getFileContentsOnBranch(file, ref) {
-      assert.equal(ref, source, 'all version and configuration reads must use the tested SHA');
-      const parsedContent = readFileSync(path.join(root, file), 'utf8');
-      return { parsedContent, content: Buffer.from(parsedContent).toString('base64') };
-    },
-    async *releaseIterator() {
-      const version = JSON.parse(readFileSync(path.join(root, '.release-please-manifest.json')))[
-        '.'
-      ];
-      yield { tagName: `v${version}`, sha: previous, notes: 'Previous release' };
-    },
-    async *mergeCommitIterator(ref) {
-      assert.equal(ref, 'main', 'the GraphQL reader requires a branch name');
-      yield {
-        sha: 'c'.repeat(40),
-        message: 'feat!: newer untested change',
-        files: ['src/App.tsx'],
-      };
-      yield* commits.map((commit) => ({ sha: source, ...commit }));
-      yield { sha: previous, message: 'chore(main): previous release', files: [] };
-    },
+function repository(t) {
+  const cwd = mkdtempSync(path.join(os.tmpdir(), 'skarix-prepare-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const options = { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] };
+  const git = (...args) => execFileSync('git', args, options).trim();
+  const read = (file) => readFileSync(path.join(cwd, file), 'utf8');
+  const write = (file, content) => {
+    mkdirSync(path.dirname(path.join(cwd, file)), { recursive: true });
+    writeFileSync(path.join(cwd, file), content);
   };
-  const manifest = await Manifest.fromManifest(
-    pinHistory(github, source),
-    source,
-    undefined,
-    undefined,
-    {
-      separatePullRequests: true,
-      logger: quiet,
-    },
+  git('init', '-b', 'main');
+  git('config', 'user.name', 'Release test');
+  git('config', 'user.email', 'test@example.com');
+  const pkg = { name: 'skarix', version: '0.23.0' };
+  write('package.json', JSON.stringify(pkg));
+  write('package-lock.json', JSON.stringify({ ...pkg, lockfileVersion: 3, packages: { '': pkg } }));
+  write('.release-please-manifest.json', JSON.stringify({ '.': pkg.version }));
+  write(
+    'CHANGELOG.md',
+    '# Changelog\n\n## [0.23.0](https://example.com) (2026-12-30)\n\n* Earlier notes\n',
   );
-  return manifest.buildPullRequests();
+  write(
+    'release-please-config.json',
+    readFileSync(new URL('../../release-please-config.json', import.meta.url)),
+  );
+  git('add', '.');
+  git('commit', '-m', 'chore(main): release 0.23.0');
+  git('tag', 'v0.23.0');
+  git('tag', 'v1.0.0-rc.1');
+
+  function push(file) {
+    write(file, file);
+    git('add', file);
+    git('commit', '-m', 'Merge pull request from contributor');
+    return git('rev-parse', 'HEAD');
+  }
+
+  function prepare(base, pr, releasedTag) {
+    git('checkout', '--detach', base);
+    const output = mkdtempSync(path.join(cwd, '.git', 'run-'));
+    const githubOutput = path.join(output, 'outputs');
+    const script = fileURLToPath(new URL('./prepare.mjs', import.meta.url));
+    const preload = new URL('./fixtures/pulls.mjs', import.meta.url).href;
+    execFileSync(process.execPath, ['--import', preload, script], {
+      ...options,
+      env: {
+        ...process.env,
+        GITHUB_REPOSITORY: 'doudar/Skarix',
+        GITHUB_SHA: base,
+        GITHUB_OUTPUT: githubOutput,
+        GH_TOKEN: 'fixture-token',
+        PREPARED_DIR: output,
+        FIXTURE: JSON.stringify({ pr, releasedTag }),
+      },
+    });
+    const sha = git('rev-parse', 'HEAD');
+    if (!existsSync(githubOutput)) {
+      assert.equal(sha, base);
+      assert.equal(existsSync(path.join(output, 'release.bundle')), false);
+      return null;
+    }
+    assert.equal(readFileSync(githubOutput, 'utf8').trim(), `sha=${sha}`);
+    const metadata = JSON.parse(readFileSync(path.join(output, 'metadata.json')));
+    const { version } = metadata;
+    assert.deepEqual(metadata, { base, sha, tag: `v${version}`, version, pr: pr.number });
+    assert.equal(git('rev-parse', 'HEAD^'), base);
+    assert.equal(git('bundle', 'list-heads', path.join(output, 'release.bundle')), `${sha} HEAD`);
+    assert.equal(JSON.parse(read('package.json')).version, version);
+    const lock = JSON.parse(read('package-lock.json'));
+    assert.equal(lock.version, version);
+    assert.equal(lock.packages[''].version, version);
+    assert.equal(JSON.parse(read('.release-please-manifest.json'))['.'], version);
+    const notes = readFileSync(path.join(output, 'notes.md'), 'utf8').trim();
+    assert.ok(notes.startsWith(`## [${version}](`));
+    assert.ok(notes.includes(`#${pr.number}`));
+    const changelog = read('CHANGELOG.md');
+    assert.ok(changelog.includes(notes));
+    assert.ok(changelog.includes('Earlier notes'));
+    return { ...metadata, notes, changelog };
+  }
+  return { git, push, prepare };
 }
 
-test('Release Please prepares matching version files and public notes without a release PR', async () => {
-  const releases = await candidates([
-    { message: 'fix: keep saved projects available', files: ['src/App.tsx'] },
-  ]);
-  assert.equal(releases.length, 1);
-  const candidate = releases[0];
-  const current = JSON.parse(readFileSync(path.join(root, 'package.json'))).version;
-  const [major, minor, patch] = current.split('.').map(Number);
-  const version = `${major}.${minor}.${patch + 1}`;
-  assert.equal(candidate.version.toString(), version);
-  assert.match(candidate.body.releaseData[0].notes, /keep saved projects available/);
-  for (const file of ['package.json', 'package-lock.json', '.release-please-manifest.json']) {
-    const update = candidate.updates.find((entry) => entry.path === file);
-    assert.ok(update, `${file} is generated by Release Please`);
-    const next = JSON.parse(
-      update.updater.updateContent(readFileSync(path.join(root, file), 'utf8')),
-    );
-    assert.equal(file.startsWith('.') ? next['.'] : next.version, version);
-    if (next.packages) assert.equal(next.packages[''].version, version);
-  }
+for (const [title, version, file, body] of [
+  ['fix: preserve saved projects', '0.23.1', 'src/app.ts'],
+  ['feat(print): add print layouts', '0.24.0', 'src/print.ts'],
+  ['docs: clarify installation', '0.23.1', 'docs/INSTALLATION.md'],
+  ['chore(site): refresh downloads', '0.23.1', 'site/build.mjs'],
+  ['feat(site): add a gallery', '0.24.0', 'site/build.mjs'],
+  ['Update screenshots', '0.23.1', 'docs/assets/screenshot.png'],
+  ['feat(export)!: replace file format', '1.0.0', 'src/export.ts'],
+  ['fix: revise defaults', '1.0.0', 'src/app.ts', 'Details\n\nBREAKING CHANGE: reset defaults'],
+]) {
+  test(`prepare ${version} for ${title}`, (t) => {
+    const { push, prepare } = repository(t);
+    const release = prepare(push(file), { number: 24, title, body });
+    assert.equal(release.version, version);
+    assert.ok(release.notes.includes(title.split(': ').at(-1)));
+  });
+}
+
+test('queued merges each release their exact source and preserve the previous release notes', (t) => {
+  const { git, push, prepare } = repository(t);
+  // Both merges landed with 0.23.0 in package.json, before either installer finished.
+  const first = push('.github/workflows/skarix-ci.yml');
+  const second = push('docs/INSTALLATION.md');
+  const ci = {
+    number: 23,
+    title: 'ci: resume interrupted releases without replacing verified installers',
+  };
+  const docs = { number: 24, title: 'docs: clarify installation' };
+  const a = prepare(first, ci);
+  assert.equal(a.tag, 'v0.23.1');
+  assert.match(a.notes, /resume interrupted releases/);
+  assert.doesNotMatch(a.notes, /clarify installation/);
+  git('tag', a.tag, a.sha);
+  const b = prepare(second, docs);
+  assert.equal(b.tag, 'v0.23.2');
+  assert.match(b.notes, /clarify installation/);
+  assert.doesNotMatch(b.notes, /resume interrupted releases/);
+  assert.ok(b.changelog.includes(a.notes));
+  git('tag', b.tag, b.sha);
+  assert.equal(prepare(first, ci, a.tag), null);
+  assert.throws(() => prepare(second, docs), /Retry the original publish job/);
 });
 
-test('website-only and documentation-only commits do not release the app', async () => {
-  for (const commit of [
-    { message: 'feat: website change', files: ['site/build.mjs'] },
-    { message: 'fix: website screenshot', files: ['docs/assets/screenshot.png'] },
-    { message: 'docs: clarify installation', files: ['docs/INSTALLATION.md'] },
-    { message: 'chore(site): update website', files: ['site/build.mjs', 'README.md'] },
-  ])
-    assert.equal((await candidates([commit])).length, 0);
+test('an untagged failed run cannot release older source above a newer tag', (t) => {
+  const { git, push, prepare } = repository(t);
+  const first = push('src/app.ts');
+  const second = push('src/print.ts');
+  const newer = prepare(second, { number: 25, title: 'feat: improve printing' });
+  git('tag', newer.tag, newer.sha);
+  assert.throws(
+    () => prepare(first, { number: 24, title: 'fix: improve startup' }),
+    /Refusing a stale release/,
+  );
 });
 
-test('mixed app and website changes still release the application', async () => {
-  const releases = await candidates([
-    { message: 'feat: offer more cutting options', files: ['src/App.tsx', 'site/build.mjs'] },
-  ]);
-  assert.equal(releases.length, 1);
-  assert.match(releases[0].body.releaseData[0].notes, /offer more cutting options/);
+test('a direct push, open PR or merge onto another branch does not prepare a release', (t) => {
+  const { push, prepare } = repository(t);
+  assert.equal(prepare(push('README.md')), null);
 });
 
 test('release assets require all three matching, nonempty installers and verified SHA-256 hashes', (t) => {
