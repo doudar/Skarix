@@ -14,6 +14,8 @@ Existing sticker projects remain readable. Legacy card projects can be exported 
 
 Create text, shapes, embedded images and filled paths. Import SVG, change layer order, opacity, rotation and flipping. Editable layers are stored with projects.
 
+**Add artwork** renders self-contained SVG files locally at up to 600 DPI, including LibreOffice and OpenOffice labels with positioned text and embedded PNG graphics. Each label imports as a single image. If an import fails, the reason appears beside the artwork buttons.
+
 The compact designer keeps shape presets behind **Add shape**. Drawing tools, canvas settings and advanced appearance controls collapse when not needed. Active appearance sections show **On**. Numeric inputs support typing and horizontal dragging.
 
 - **Gradients:** linear or radial fills, angle and radial center/radius, up to 16 color stops with independent opacity.

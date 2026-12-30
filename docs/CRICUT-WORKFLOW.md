@@ -9,6 +9,12 @@ Skarix retains CriProx's shared design, print, material, and cutting tools. Expl
 3. Arrange copies, inspect **Show cuts**, and check the contours. To follow a transparent image, select the artwork, open **Edit design**, and choose **Trace outline**.
 4. Choose a material and review pressure and passes. **Manage materials** retains cached Design Space materials and local presets.
 
+## Import SVG labels
+
+Use **Add artwork** for a single label. Set the page size in your drawing app before exporting. Skarix uses the SVG’s physical dimensions and scales down artwork that exceeds the available area. **Import labels from grouped SVG** creates one design per top-level group. A single LibreOffice or OpenOffice page with an empty master group stays together at its page size.
+
+Keep the SVG under 10 MB and embed PNG graphics directly in the file (24 megapixels total). Skarix uses installed fonts. To keep exact lettering across computers, convert text to paths before exporting. If the file contains linked graphics, scripts or unsupported styling, check the message beside **Add artwork** and export a plain SVG or PNG.
+
 ## Prepare and print
 
 Open **Print & cut** and prepare marked sheets. Each page receives registration marks and matching contours. Inspect the PDF preview and clearance warnings.

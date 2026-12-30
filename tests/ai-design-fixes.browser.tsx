@@ -52,6 +52,75 @@ async function pixels(source: string) {
   return { w: c.width, h: c.height, data: x.getImageData(0, 0, c.width, c.height).data };
 }
 
+async function checkSvgImport() {
+  const project = async () =>
+    (await invokeAiDesign('export_project', { workspace: 'stickers' })).project;
+  const choose = (grouped: boolean, ...files: File[]) => {
+    const input = document.querySelector<HTMLInputElement>(
+      `.sticker-studio input[accept*="image/svg+xml"]${grouped ? ':not([multiple])' : '[multiple]'}`,
+    )!;
+    const transfer = new DataTransfer();
+    for (const file of files) transfer.items.add(file);
+    input.files = transfer.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  const label = new File(
+    [
+      `<?xml version="1.0"?>
+    <!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+    <svg xmlns="http://www.w3.org/2000/svg" xmlns:ooo="http://xml.openoffice.org/svg/export"
+      xmlns:xlink="http://www.w3.org/1999/xlink" width="40mm" height="12mm" viewBox="0 0 400 120">
+      <g><g class="Master_Slide"/></g>
+      <g class="SlideGroup">
+        <rect class="BoundingBox" x="-10" width="420" height="140" fill="none"/>
+        <text><tspan x="10" y="80"><tspan font-size="50" textLength="150"
+          lengthAdjust="spacingAndGlyphs" style="white-space: pre">Label</tspan></tspan></text>
+        <image x="200" y="10" width="180" height="90" xlink:href="${artwork()}"/>
+      </g>
+    </svg>`,
+    ],
+    'label.svg',
+  );
+  const alert = () => document.querySelector('.workspace-input-actions [role="alert"]');
+  const truncated = artwork().slice(0, 'data:image/png;base64,'.length + 44);
+  choose(true, new File([`<svg><image href="${truncated}"/></svg>`], 'damaged.svg'));
+  await until(() => alert()?.textContent?.includes('damaged.svg'));
+  check(alert()!.textContent?.includes('Could not read'), 'Corrupt PNG was not decoded');
+  const slides = (await label.text()).replace(
+    '<g class="SlideGroup">',
+    '<g class="SlideGroup"><g class="Slide"/><g class="Slide"/>',
+  );
+  choose(false, new File([slides], 'slides.svg'));
+  await until(() => alert()?.textContent?.includes('multiple slides'));
+  choose(false, label, new File(['<svg><image href="file:///external.png"/></svg>'], 'linked.svg'));
+  await until(() => alert()?.textContent?.includes('linked.svg'));
+  check(alert()!.textContent?.includes('PNG'), 'Missing recovery instructions');
+  check(!(await project()).artwork.length, 'Failed import added part of a batch');
+
+  for (const [index, grouped] of [false, true].entries()) {
+    choose(grouped, label);
+    await until(async () => (await project()).items.length === index + 1);
+    check(!alert(), 'Old import error still visible');
+    const { artwork: designs, poses } = await project();
+    check(poses[index].width === 40 && poses[index].height === 12, 'Changed SVG page size');
+    const { w, h, data } = await pixels(designs[index].image);
+    const red = (Math.floor(h / 2) * w + Math.floor(w * 0.65)) * 4;
+    check(data[red] > 240 && data[red + 1] < 15, 'Missing embedded PNG');
+    check(
+      data.some((v, i) => i % 4 === 0 && (i / 4) % w < w / 2 && v < 50),
+      'Missing SVG text',
+    );
+  }
+  const groupedLabels = `<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="12mm" viewBox="0 0 400 120">
+    <g id="Left"><rect width="100" height="100"/></g>
+    <g id="Right"><image x="100" width="200" height="100" href="${artwork()}"/></g>
+  </svg>`;
+  choose(true, new File([groupedLabels], 'grouped.svg'));
+  await until(async () => (await project()).items.length === 4);
+  const { poses } = await project();
+  check(poses[2].width === 10 && poses[3].width === 20, 'Changed ordinary grouped label sizes');
+}
+
 export async function run() {
   const storage = await import('../src/lib/storage');
   await set('criprox-migration-test', { name: 'Saved draft' });
@@ -311,6 +380,7 @@ export async function run() {
       0,
     'Starter overwrote blank draft',
   );
+  await checkSvgImport();
   blankRoot.unmount();
   await tick();
   const legacy = { ...projectFromDefaults(FACTORY_PROJECT_DEFAULTS), name: 'Preserved legacy' };

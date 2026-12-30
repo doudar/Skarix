@@ -72,6 +72,22 @@ import {
 } from '../lib/stickers';
 
 const draftKey = 'skarix-sticker-draft-v1';
+async function readArtwork(file: File, splitGroups: boolean, width: number) {
+  try {
+    if (/\.svg$/i.test(file.name) || file.type === 'image/svg+xml')
+      return await importStickerSvg(file, splitGroups);
+    const image = await readStickerArtwork(file);
+    const bitmap = await createImageBitmap(file);
+    const height = (width * bitmap.height) / bitmap.width;
+    bitmap.close();
+    return [{ name: file.name, image, sizeMm: { width, height } }];
+  } catch (error) {
+    throw new Error(
+      `Could not import “${file.name}”. ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
 function DimensionInput({
   value,
   change,
@@ -167,6 +183,7 @@ export default function StickerStudio({
     [selectedSticker, setSelectedSticker] = useState(-1),
     [busy, setBusy] = useState(''),
     [message, setMessage] = useState(''),
+    [importError, setImportError] = useState(''),
     [loaded, setLoaded] = useState(false),
     [page, setPage] = useState(0),
     [saved, setSaved] = useState('Opening local draft…'),
@@ -230,6 +247,7 @@ export default function StickerStudio({
     overlaps = useMemo(() => hasStickerOverlap(project), [project]);
   const checkpoint = history.checkpoint;
   function commit(next: StickerProject) {
+    setImportError('');
     history.setValue((current) => ({ ...current, project: next }));
   }
   function undo(redo = false) {
@@ -458,14 +476,19 @@ export default function StickerStudio({
       }
     }
   }
-  async function run(label: string, action: () => Promise<void>) {
+  async function run(
+    label: string,
+    action: () => Promise<void>,
+    onError: (reason: string) => void = setMessage,
+  ) {
     if (busy || !loaded) return;
     setBusy(label);
     setMessage('');
+    setImportError('');
     try {
       await action();
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : String(error));
+      onError(error instanceof Error ? error.message : String(error));
     } finally {
       setBusy('');
     }
@@ -490,17 +513,7 @@ export default function StickerStudio({
     for (const file of [...files].sort((a, b) =>
       a.name.localeCompare(b.name, undefined, { numeric: true }),
     )) {
-      const imported =
-        /\.svg$/i.test(file.name) || file.type === 'image/svg+xml'
-          ? await importStickerSvg(file, splitGroups)
-          : await (async () => {
-              const image = await readStickerArtwork(file),
-                bitmap = await createImageBitmap(file);
-              const width = next.settings.width,
-                height = (width * bitmap.height) / bitmap.width;
-              bitmap.close();
-              return [{ name: file.name, image, sizeMm: { width, height } }];
-            })();
+      const imported = await readArtwork(file, splitGroups, next.settings.width);
       for (const image of imported) {
         bytes += image.image.length;
         if (bytes > 50_000_000 || next.items.length >= 500 || next.artwork.length >= 500)
@@ -766,9 +779,14 @@ export default function StickerStudio({
                   >
                     Import labels from grouped SVG
                   </button>
+                  {importError && (
+                    <p role="alert" className="workflow-error artwork-import-error">
+                      {importError}
+                    </p>
+                  )}
                   <p className="muted">
-                    Select many PNG, JPEG, WebP, or plain SVG files at once. Grouped SVG imports one
-                    design per top-level group. SVGs render locally at up to 600 DPI.
+                    Add PNG, JPEG, WebP, or self-contained SVG files. Grouped SVG imports one design
+                    per top-level group. SVGs render locally at up to 600 DPI.
                   </p>
                   <div className="list-caption">
                     <span>ARTWORK / DESIGN</span>
@@ -1394,7 +1412,7 @@ export default function StickerStudio({
         onChange={(e) => {
           const files = Array.from(e.target.files || []);
           e.target.value = '';
-          if (files.length) void run('Importing artwork…', () => addArtwork(files));
+          if (files.length) void run('Importing artwork…', () => addArtwork(files), setImportError);
         }}
       />
       <input
@@ -1405,7 +1423,8 @@ export default function StickerStudio({
         onChange={(e) => {
           const file = e.target.files?.[0];
           e.target.value = '';
-          if (file) void run('Importing label groups…', () => addArtwork([file], true));
+          if (file)
+            void run('Importing label groups…', () => addArtwork([file], true), setImportError);
         }}
       />
       <input
