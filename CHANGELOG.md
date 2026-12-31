@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.24.0](https://github.com/doudar/Skarix/compare/v0.23.1...v0.24.0) (2026-12-31)
+
+
+### Features
+
+* download Skarix updates from Home and install when you’re ready ([#25](https://github.com/doudar/Skarix/issues/25)) ([596728b](https://github.com/doudar/Skarix/commit/596728bd5522a8c5bf64ae365341b37536bc46d1))
+
 ## [0.23.1](https://github.com/doudar/Skarix/compare/v0.23.0...v0.23.1) (2026-12-30)
 
 
