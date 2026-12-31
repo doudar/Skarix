@@ -95,13 +95,21 @@ async function fixture(outcome = 'submitted') {
 test('printing preserves page order, waits for all pages, and removes temporary files', async () => {
   const f = await fixture();
   try {
-    const id = await f.service.begin(f.owner, settings);
+    assert.equal(f.service.isBusy(), false);
+    const starting = f.service.begin(f.owner, settings);
+    assert.equal(f.service.isBusy(), true);
+    await assert.rejects(f.service.begin(f.owner, settings), /current print/);
+    const id = await starting;
+    assert.equal(f.service.isBusy(), true);
     await assert.rejects(f.service.begin(f.owner, settings), /current print/);
     await assert.rejects(f.service.finish(f.owner, id), /not ready/);
     await assert.rejects(f.service.page(f.owner, id, 1, png), /Invalid/);
     await f.service.page(f.owner, id, 0, png);
     await f.service.page(f.owner, id, 1, png);
-    assert.deepEqual(await f.service.finish(f.owner, id), { status: 'submitted' });
+    const finishing = f.service.finish(f.owner, id);
+    assert.equal(f.service.isBusy(), true);
+    assert.deepEqual(await finishing, { status: 'submitted' });
+    assert.equal(f.service.isBusy(), false);
     assert.equal(f.options().duplexMode, 'simplex');
     assert.ok(f.destroyed());
     assert.deepEqual(await readdir(f.directory), []);
@@ -118,6 +126,7 @@ test('cancelled dialogs and printer failures clean up without reporting success'
       if (outcome === 'cancelled')
         assert.deepEqual(await f.service.finish(f.owner, id), { status: 'cancelled' });
       else await assert.rejects(f.service.finish(f.owner, id), /failed/);
+      assert.equal(f.service.isBusy(), false);
       assert.deepEqual(await readdir(f.directory), []);
     } finally {
       await f.cleanup();
@@ -135,6 +144,7 @@ test('print jobs reject other windows, invalid images, and page dimensions befor
       /dimensions/,
     );
     await f.service.abort(f.owner, id);
+    assert.equal(f.service.isBusy(), false);
     assert.deepEqual(await readdir(f.directory), []);
     assert.equal(f.options(), undefined);
   } finally {

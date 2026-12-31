@@ -44,7 +44,19 @@ Open prior sticker/design JSON files normally. Expand **Preserved legacy project
 
 ## Updates and offline work
 
-Update checks target [Skarix releases](https://github.com/doudar/Skarix/releases). Local artwork, editing and exports work without a cloud account. Release checks and external device integrations may need network access. Save portable files regularly; drafts are not backups.
+The desktop app checks [Skarix releases](https://github.com/doudar/Skarix/releases) for a newer stable version at startup, every 15 minutes and when you return to the app if the last check is more than 15 minutes old. Choose **Settings → Updates → Check now** to refresh at any time.
+
+1. On **Home**, choose **Release notes** to see what changed or **Download update** to get the installer for your computer. If a verified installer is unavailable, **View release on GitHub** shows the manual download options.
+2. Keep working while Skarix downloads and verifies the file. Click the progress indicator in the header to see details, cancel or retry. If you restart Skarix, it can reuse a completed download after checking it against the latest release online.
+3. Finish any artwork edits, printing or cutting. When you're ready, choose the action for your computer on **Home** or in **Settings → Updates**. Skarix saves a local copy of your draft, checks the file again and closes after the update opens.
+
+| Computer | Finish the update |
+| --- | --- |
+| Windows | Choose **Install update** and follow the installer prompts. |
+| macOS | Choose **Open disk image**, drag Skarix to Applications and choose **Replace**. |
+| Linux | Choose **Save and launch**, then select a permanent location for the new AppImage. Cancel the save dialog to stay on the current version. |
+
+If a check fails, choose **Retry** on Home or **Check now** in Settings when you're back online. A failed refresh leaves a verified download ready to open in the same session. Local artwork, editing and exports work offline. Save portable project files regularly as backups.
 
 ## Test installers from a branch
 
@@ -71,7 +83,5 @@ Skarix includes a Bluetooth usage description. Signed releases use hardened runt
 Explore 5 Bluetooth connection and cutting were physically tested on macOS with the engine from Design Space 10.8.81. The 10.16.114 engine has passed offline checks on Windows and still needs hardware testing on both platforms.
 
 The installed application uses the Aurora rounded-square icon with mint and coral chevrons. **Meet Skarix** opens the matching editable logo project.
-
-The desktop app checks GitHub for newer stable releases at startup and every 15 minutes, and refreshes its cached check when you return to the app. When an update is available, an **Update [version]** button appears in the header and opens **Settings → Updates** for release notes and download options. You can also use **Check now** there. Downloads and installation remain manual.
 
 The MCP server identifies itself as **skarix-design**. Copy the updated **skarix** configuration from Settings → AI design into your MCP client and remove the previous server entry to avoid duplicates. Skarix remembers whether you started or stopped access: leaving it on automatically starts the server when the editor opens in a later session. Closing the app stops the server without clearing that preference. The copied configuration remains reusable across sessions; choose **Stop AI design access** to disable future automatic starts. See [AI setup](AI-DESIGN-MCP.md).

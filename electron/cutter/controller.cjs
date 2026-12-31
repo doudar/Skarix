@@ -339,6 +339,15 @@ function createCutterController({
       return { available: false };
     }
   }
-  return { snapshot, command, close, keyStatus };
+  // A worker can acknowledge a cut before it finishes, even while paused.
+  function isBusy() {
+    return Boolean(
+      pending ||
+      forgetting ||
+      closing ||
+      !['disconnected', 'connected', 'error'].includes(state.status),
+    );
+  }
+  return { snapshot, command, close, keyStatus, isBusy };
 }
 module.exports = { createCutterController, CAPABILITIES };

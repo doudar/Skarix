@@ -43,6 +43,7 @@ function printHtml(settings) {
 }
 function createPrintService({ BrowserWindow, nativeImage, showPreview, tempRoot = os.tmpdir() }) {
   const jobs = new Map();
+  const starting = new Set();
   function owned(owner, id) {
     const job = jobs.get(id);
     if (!job || job.owner !== owner) throw Error('Print preparation is no longer available.');
@@ -63,11 +64,19 @@ function createPrintService({ BrowserWindow, nativeImage, showPreview, tempRoot 
     await fs.rm(job.directory, { recursive: true, force: true });
   }
   return {
+    isBusy: () => starting.size > 0 || jobs.size > 0,
     async begin(owner, input) {
-      if ([...jobs.values()].some((j) => j.owner === owner))
+      if (starting.has(owner) || [...jobs.values()].some((j) => j.owner === owner))
         throw Error('Finish or cancel the current print first.');
       const settings = printSettings(input);
-      const directory = await fs.mkdtemp(path.join(path.resolve(tempRoot), 'skarix-print-'));
+      // Reserve the job before yielding so an update cannot start during setup.
+      starting.add(owner);
+      let directory;
+      try {
+        directory = await fs.mkdtemp(path.join(path.resolve(tempRoot), 'skarix-print-'));
+      } finally {
+        starting.delete(owner);
+      }
       const job = {
         id: randomUUID(),
         owner,

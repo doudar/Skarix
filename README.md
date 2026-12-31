@@ -17,7 +17,7 @@ Design in real dimensions, refine your artwork in layers, and keep your projects
 | **macOS** | [Universal installer for Apple Silicon and Intel (.dmg)](https://github.com/doudar/Skarix/releases/download/v0.21.2/Skarix-0.21.2-mac-universal.dmg) |
 | **Linux** | [64-bit AppImage](https://github.com/doudar/Skarix/releases/download/v0.21.2/Skarix-0.21.2-linux-x64.AppImage) |
 
-Install the desktop app, open it, and choose **Meet Skarix** to explore an editable starter sticker. Already installed? Open **Settings → Updates** to check for a newer version. See [installation and setup](docs/INSTALLATION.md) for platform details.
+Install the desktop app, open it, and choose **Meet Skarix** to explore an editable starter sticker. Already installed? Download new versions from **Home** while you work or use **Settings → Updates → Check now**. See [installation and updates](docs/INSTALLATION.md#updates-and-offline-work) for platform details.
 
 ## Why Skarix?
 

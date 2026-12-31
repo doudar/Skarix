@@ -75,11 +75,13 @@ test('key storage IPC stays private, requires a connection request, and forget c
   f.reply({ status: 'disconnected', encrypted: false });
   await disconnect;
   const forget = f.controller.command('forgetKey');
+  assert.equal(f.controller.isBusy(), true);
   await assert.rejects(
     f.controller.command('connect', { transport: 'usb', authorized: true }),
     /busy/,
   );
   await forget;
+  assert.equal(f.controller.isBusy(), false);
   assert.equal(key, null);
   assert.match(f.controller.snapshot().message, /forgotten/);
   const close = f.controller.close();
@@ -117,13 +119,16 @@ test('native cutter commands require session authorization and a verified connec
 });
 test('sheet cuts validate prepared geometry and readiness and allow pause, resume and cancellation', async () => {
   const f = fixture();
+  assert.equal(f.controller.isBusy(), false);
   const job = require('./fixtures/sheet-job.cjs')();
   const options = { job: JSON.stringify(job), sheetIndex: 0, materialReady: true };
   await assert.rejects(f.controller.command('pressureTest', options), /Unsupported/);
   await assert.rejects(f.controller.command('cutSheet', options), /Connect securely/);
   const connect = f.controller.command('connect', { transport: 'usb', authorized: true });
+  assert.equal(f.controller.isBusy(), true);
   f.reply({ status: 'connected', encrypted: true });
   await connect;
+  assert.equal(f.controller.isBusy(), false);
   await assert.rejects(
     f.controller.command('cutSheet', { ...options, materialReady: false }),
     /confirm/,
@@ -134,6 +139,7 @@ test('sheet cuts validate prepared geometry and readiness and allow pause, resum
     path: 'arbitrary',
     pressureGrams: 9000,
   });
+  assert.equal(f.controller.isBusy(), true);
   assert.deepEqual(Object.keys(f.sent.at(-1)).sort(), [
     'command',
     'id',
@@ -143,12 +149,14 @@ test('sheet cuts validate prepared geometry and readiness and allow pause, resum
   ]);
   f.reply({ status: 'cutting', encrypted: true });
   await cut;
+  assert.equal(f.controller.isBusy(), true);
   await assert.rejects(f.controller.command('disconnect'), /Cancel/);
   await assert.rejects(f.controller.command('cutSheet', options), /Cancel/);
   await assert.rejects(f.controller.command('resumeCut'), /not paused/);
   const pause = f.controller.command('pauseCut');
   f.reply({ status: 'cutting', encrypted: true, phase: 'paused' });
   await pause;
+  assert.equal(f.controller.isBusy(), true);
   const resume = f.controller.command('resumeCut', { passes: 99 });
   assert.deepEqual(Object.keys(f.sent.at(-1)).sort(), ['command', 'id']);
   f.reply({ status: 'cutting', encrypted: true, phase: 'working' });
@@ -156,6 +164,7 @@ test('sheet cuts validate prepared geometry and readiness and allow pause, resum
   const cancel = f.controller.command('cancelCut');
   f.reply({ status: 'connected', encrypted: true });
   await cancel;
+  assert.equal(f.controller.isBusy(), false);
   const close = f.controller.close();
   f.reply({ status: 'disconnected', encrypted: false });
   await close;

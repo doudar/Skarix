@@ -128,6 +128,7 @@ export default function StickerStudio({
   onRemember,
   onAiOpen,
   onBusyChange,
+  installing,
 }: {
   open: boolean;
   printRequest: number;
@@ -138,6 +139,7 @@ export default function StickerStudio({
   onRemember?: (project: StickerProject, fresh?: boolean | string) => Promise<void>;
   onAiOpen?: (fresh?: boolean) => void;
   onBusyChange?: (busy: boolean) => void;
+  installing: boolean;
 }) {
   const clipboard = useRef<StickerClipboard | undefined>(undefined);
   const designClipboard = useRef<StickerArtwork | undefined>(undefined);
@@ -212,7 +214,7 @@ export default function StickerStudio({
     },
     undo: history.undo,
     redo: history.redo,
-    busy: () => !loaded || !!busy || !!designer,
+    busy: () => installing || !loaded || !!busy || !!designer,
     resolveEditor: async (action, operationId, request) => {
       if (!designer || !editorController.current || operationId !== currentEditorOperationId())
         throw Error(

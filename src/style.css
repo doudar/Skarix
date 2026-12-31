@@ -5071,36 +5071,17 @@ html[data-theme='dark'] .print-section.completed .print-section-status {
 .updates-panel {
   max-width: 780px;
 }
-.update-release-summary h4,
-.update-mac-help h4 {
-  margin: 18px 0 8px;
-}
-.update-release-summary p,
 .update-mac-help p {
+  margin-top: 10px;
   line-height: 1.6;
   font-size: 13px;
 }
-.update-verified {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-.update-download-progress {
-  display: grid;
-  gap: 8px;
-  margin: 20px 0;
-}
-.update-download-progress progress {
-  width: 100%;
-  accent-color: var(--purple);
-}
-.update-download-progress span {
-  font-size: 12px;
-}
 .update-mac-help {
   margin: 24px 0;
-  padding-top: 4px;
-  border-top: 1px solid var(--border);
+}
+.update-mac-help summary {
+  cursor: pointer;
+  color: var(--text-secondary);
 }
 .update-mac-help pre {
   overflow-x: auto;

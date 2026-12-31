@@ -45,6 +45,11 @@ const { projectLibraryPaths } = require('./project-library-paths.cjs');
 const { findUpscayl, runUpscayl } = require('./upscayl.cjs');
 const { findCricutInstallation } = require('./cricut-installation.cjs');
 const { createCutterController } = require('./cutter/controller.cjs');
+let updateHandoff = 'idle';
+function checkJobStart(event) {
+  checkCutterSender(event);
+  if (updateHandoff !== 'idle') throw Error('Skarix is preparing to install an update.');
+}
 const printing = require('./printing.cjs').createPrintService({
   BrowserWindow,
   nativeImage,
@@ -54,7 +59,8 @@ for (const command of ['begin', 'page', 'finish', 'abort']) {
   ipcMain.handle(`print-${command}`, (event, ...args) => {
     if (event.senderFrame !== event.sender.mainFrame)
       throw Error('Printing requires the main workspace.');
-    checkCutterSender(event);
+    if (command === 'begin') checkJobStart(event);
+    else checkCutterSender(event);
     return printing[command](event.sender, ...args);
   });
 }
@@ -90,7 +96,7 @@ ipcMain.handle('cutter-key-status', (event, machine) => {
   return cutter.keyStatus(machine);
 });
 ipcMain.handle('cutter-connect-saved', (event, request) => {
-  checkCutterSender(event);
+  checkJobStart(event);
   return cutter.command('connect', {
     transport: request?.transport,
     machine: request?.machine,
@@ -99,7 +105,7 @@ ipcMain.handle('cutter-connect-saved', (event, request) => {
   });
 });
 ipcMain.handle('cutter-connect', (event, request) => {
-  checkCutterSender(event);
+  checkJobStart(event);
   return cutter.command('connect', {
     transport: request?.transport,
     machine: request?.machine,
@@ -111,15 +117,15 @@ ipcMain.handle('cutter-disconnect', (event) => {
   return cutter.command('disconnect');
 });
 ipcMain.handle('cutter-forget-key', (event, machine) => {
-  checkCutterSender(event);
+  checkJobStart(event);
   return cutter.command('forgetKey', { machine });
 });
 ipcMain.handle('cutter-home', (event, request) => {
-  checkCutterSender(event);
+  checkJobStart(event);
   return cutter.command('home', { bladeRemoved: request?.bladeRemoved === true });
 });
 ipcMain.handle('cutter-cut-sheet', (event, request) => {
-  checkCutterSender(event);
+  checkJobStart(event);
   return cutter.command('cutSheet', {
     job: request?.job,
     sheetIndex: request?.sheetIndex,
@@ -236,7 +242,10 @@ function updateManager() {
       chooseDestination: (options) => dialog.showSaveDialog(options),
     }),
     // Give IPC its response before closing the renderer. Its workspace save has completed.
-    onInstallerOpened: () => setImmediate(() => app.quit()),
+    onInstallerOpened: () => {
+      updateHandoff = 'quitting';
+      setImmediate(() => app.quit());
+    },
     ...updateDemo?.managerOptions,
     notify: (state) => {
       for (const window of BrowserWindow.getAllWindows()) {
@@ -251,7 +260,22 @@ ipcMain.handle('update-state', () => updateManager().snapshot());
 ipcMain.handle('update-check', () => updateManager().check(true));
 ipcMain.handle('update-download', () => updateManager().download());
 ipcMain.handle('update-cancel', () => updateManager().cancel());
-ipcMain.handle('update-open', () => updateManager().open());
+ipcMain.handle('update-open', async (event) => {
+  checkJobStart(event);
+  if (printing.isBusy() || cutter.isBusy())
+    return {
+      ...updateManager().snapshot(),
+      error: 'Finish printing or cutting before installing the update.',
+    };
+  // Reserve the workspace before rechecking the file or opening a save dialog.
+  updateHandoff = 'opening';
+  try {
+    return await updateManager().open();
+  } finally {
+    // Cancellation, a failed launch and simulations all leave the studio open.
+    if (updateHandoff === 'opening') updateHandoff = 'idle';
+  }
+});
 
 const macUpdateHelp = createMacUpdateHelp({
   platform: process.platform,
