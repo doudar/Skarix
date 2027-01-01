@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.25.0](https://github.com/doudar/Skarix/compare/v0.24.0...v0.25.0) (2027-01-01)
+
+
+### Features
+
+* set up and cut with Cricut Joy 2 on Linux ([#26](https://github.com/doudar/Skarix/issues/26)) ([5f221d8](https://github.com/doudar/Skarix/commit/5f221d8ef726c584dc245ea3e7574bdac629c3e7))
+
 ## [0.24.0](https://github.com/doudar/Skarix/compare/v0.23.1...v0.24.0) (2026-12-31)
 
 
