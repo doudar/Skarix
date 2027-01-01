@@ -485,6 +485,7 @@ export default function App() {
       </div>
       {joySetup && (
         <JoySetupDialog
+          editing={studioBusy}
           onClose={() => setJoySetup(false)}
           onTestCut={() =>
             void run(async () => {

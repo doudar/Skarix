@@ -490,6 +490,15 @@ test('Explore 5 keeps button-based feeding and no Joy 2 activation', async (t) =
   assert.deepEqual(f.active, []);
 });
 
+test('other cutters never offer engine error fields as a message', async () => {
+  const f = fixture();
+  f.device.plotJob.start = async () => {
+    throw Object.assign(Error('engine'), { reason: { serial: '123' } });
+  };
+  const job = await startPressureTest({ ...f, settings });
+  await assert.rejects(job.done, (error: any) => error.userMessage === undefined);
+});
+
 test('Joy 2 says why a job stopped without repeating raw engine text', async () => {
   class MaterialTooShort extends Error {
     detectedLength = { inches: 3.9 };
@@ -535,7 +544,7 @@ test('Joy 2 says why a job stopped without repeating raw engine text', async () 
     f.finish();
     return job.done.then(
       () => assert.fail('must not succeed'),
-      (e: any) => e.reason,
+      (e: any) => e.userMessage,
     );
   };
   assert.match(

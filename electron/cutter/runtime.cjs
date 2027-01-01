@@ -152,11 +152,19 @@ async function readVerifiedDirectory(directory) {
   if (!build) throw Error('Unverified cutting engine. Choose Set up Joy 2 to get it again.');
   const result = {};
   for (const [name, expected] of Object.entries(build.manifest)) {
-    const file = path.join(directory, path.posix.basename(name));
-    const stat = await fs.stat(file).catch(() => undefined);
-    if (!stat?.isFile() || stat.size < 1 || stat.size > 30 * 1024 * 1024)
-      throw Error(`Missing or invalid runtime component: ${name}`);
-    const bytes = await fs.readFile(file);
+    const handle = await fs.open(path.join(directory, path.posix.basename(name))).catch(() => {});
+    let bytes;
+    try {
+      // Check and read the same open file, so it cannot be swapped in between.
+      const stat = await handle?.stat();
+      if (!stat?.isFile() || stat.size < 1 || stat.size > 30 * 1024 * 1024)
+        throw Error(
+          `Missing or invalid runtime component: ${name}. Choose Set up Joy 2 to get it again.`,
+        );
+      bytes = await handle.readFile();
+    } finally {
+      await handle?.close();
+    }
     if (createHash('sha256').update(bytes).digest('hex') !== expected)
       throw Error(
         `Unverified Cricut runtime component: ${name}. Choose Set up Joy 2 to get it again.`,
@@ -231,4 +239,9 @@ async function loadInstalledRuntime() {
   }
 }
 
-module.exports = { loadInstalledRuntime, readVerifiedRuntime, verifiedInstallation };
+module.exports = {
+  loadInstalledRuntime,
+  readVerifiedDirectory,
+  readVerifiedRuntime,
+  verifiedInstallation,
+};

@@ -475,7 +475,7 @@ async function startPressureTest({
       if (joy && !cancelled) {
         noteProblem(error);
         // Safe to show: our own words, and the name of an engine step.
-        error.reason =
+        error.userMessage =
           problem ??
           `Joy 2 stopped before the job was finished${
             lastEvent ? ` (last step: ${lastEvent})` : ''

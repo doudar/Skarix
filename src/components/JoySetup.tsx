@@ -126,9 +126,12 @@ function CricutTerms({
 }
 
 export default function JoySetupDialog({
+  editing,
   onClose,
   onTestCut,
 }: {
+  /** A test cut opens a new project, which would drop an unsaved design. */
+  editing: boolean;
   onClose: () => void;
   onTestCut: () => void;
 }) {
@@ -399,9 +402,16 @@ export default function JoySetupDialog({
             Try a small heart on a scrap of Smart Vinyl first, at least 13 cm (5 in) long. It shows
             whether the blade cuts through the vinyl and leaves the backing whole.
           </p>
+          {editing && (
+            <p role="status">
+              You have unsaved work open. Save or cancel your design first, then come back to make a
+              test cut.
+            </p>
+          )}
           <div className="joy-setup-actions">
             <button
               className="primary"
+              disabled={editing}
               onClick={() => {
                 dialog.current!.close();
                 onTestCut();

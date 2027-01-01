@@ -405,7 +405,8 @@ process.on('message', async (request) => {
             phase: undefined,
             cutSettings: undefined,
             message:
-              error?.reason ??
+              // Only our own text. The engine's errors can carry other fields.
+              error?.userMessage ??
               'The cutter did not confirm a successful registered cut. Check the printed marks, material, and machine before reconnecting.',
           });
           await cleanup();

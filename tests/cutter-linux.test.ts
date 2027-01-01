@@ -297,6 +297,26 @@ test('Linux refuses engine files that do not match', async (t) => {
   await assert.rejects(verifiedInstallation(found), /Unverified cutting engine/);
   await writeFile(path.join(folder, 'chunk-DFowBT-7.js'), 'changed');
   await assert.rejects(verifiedInstallation(found), /Unverified Cricut runtime component/);
+  await rm(path.join(folder, 'chunk-DFowBT-7.js'));
+  await mkdir(path.join(folder, 'chunk-DFowBT-7.js'));
+  await assert.rejects(verifiedInstallation(found), /Missing or invalid.*Set up Joy 2/);
+});
+
+test('setup offers the download again when the engine is damaged', async (t) => {
+  const engine = await temporary(t);
+  const status = (options = {}) =>
+    createLinuxSetup({
+      engine,
+      helper: engine,
+      quickLink: engine,
+      keyStore: { has: async () => true, isSaved: () => true },
+      bluetooth: async () => 'on',
+      ...options,
+    }).status();
+  assert.equal((await status()).engine, false);
+  await writeFile(path.join(engine, 'chunk-DFowBT-7.js'), 'changed');
+  assert.equal((await status()).engine, false);
+  assert.equal((await status({ verify: async () => ({}) })).engine, true);
 });
 
 const details = {
@@ -382,7 +402,7 @@ test('the sign-in window ends with the link, a closed window or a cancel', async
   const { sandbox, nodeIntegration, contextIsolation } = signed.options().webPreferences;
   assert.deepEqual([sandbox, nodeIntegration, contextIsolation], [true, false, true]);
   signed.contents.emit('did-navigate');
-  assert.match(signed.title(), /auth\.cricut\.com/);
+  assert.equal(signed.title(), 'Sign in to Cricut — auth.cricut.com');
   assert.equal(signed.contents.open({ url: 'file:///etc/passwd' }).action, 'deny');
   let prevented = 0;
   const go = (url: string) =>
@@ -420,6 +440,7 @@ test('setup reports each step and keeps a key for this session without a keyring
     keyStore,
     helper,
     engine,
+    verify: readdir,
     quickLink,
     notify: (p: any) => notes.push(p),
     install: async ({ onProgress }: any) => {
@@ -488,6 +509,44 @@ test('a keyring that waits for a password is asked once and never holds up a new
   assert.equal(await store.load('10.16.114', 'joy-2'), 'new');
   answer('old');
   assert.deepEqual(await Promise.all(waiting), [true, 'new']);
+  assert.equal(await store.load('10.16.114', 'joy-2'), 'new');
+});
+
+test('a forgotten key stays forgotten when an earlier save finishes late', async () => {
+  let file: string | null = null;
+  const waiting: (() => void)[] = [];
+  const store = rememberingKeyStore({
+    load: async () => file,
+    save: async (_version: string, key: string) => {
+      await new Promise<void>((resolve) => waiting.push(resolve));
+      file = key;
+    },
+    clear: async () => {
+      file = null;
+    },
+  });
+  const settle = () => new Promise(setImmediate);
+  const first = store.save('10.16.114', 'first', 'joy-2');
+  await settle();
+  // Forgetting a key does not wait for the keyring.
+  await store.clear('joy-2');
+  assert.equal(await store.has('joy-2'), false);
+  waiting.shift()!();
+  await first;
+  assert.equal(file, null);
+  assert.equal(await store.has('joy-2'), false);
+
+  // A newer key is written last, and an unwanted one in between is never written.
+  const save = (key: string) => store.save('10.16.114', key, 'joy-2');
+  const saves = [save('old')];
+  await settle();
+  saves.push(save('skipped'), save('new'));
+  waiting.shift()!();
+  await settle();
+  assert.equal(waiting.length, 1);
+  waiting.shift()!();
+  await Promise.all(saves);
+  assert.equal(file, 'new');
   assert.equal(await store.load('10.16.114', 'joy-2'), 'new');
 });
 

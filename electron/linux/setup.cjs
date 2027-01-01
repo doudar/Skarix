@@ -4,6 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { CLIENT_VERSIONS } = require('../cutter/versions.cjs');
+const { readVerifiedDirectory } = require('../cutter/runtime.cjs');
 const { engineFolder, installLinuxEngine } = require('./engine.cjs');
 const { CANCELLED, signInForKey } = require('./sign-in.cjs');
 const { QUICK_LINK, bluetoothState, turnOnBluetooth } = require('./bluetooth.cjs');
@@ -24,7 +25,9 @@ function requireAgreement(agreed) {
 function rememberingKeyStore(store) {
   const kept = new Map(),
     reading = new Map(),
-    unsaved = new Set();
+    unsaved = new Set(),
+    wanted = new Map(),
+    writing = new Map();
   function load(version, machine) {
     if (kept.has(machine)) return Promise.resolve(kept.get(machine));
     if (!reading.has(machine)) {
@@ -43,27 +46,44 @@ function rememberingKeyStore(store) {
     }
     return reading.get(machine);
   }
+  async function forget(machine) {
+    wanted.delete(machine);
+    reading.delete(machine);
+    kept.delete(machine);
+    unsaved.delete(machine);
+    await store.clear(machine);
+  }
   return {
     load,
     has: async (machine) => (await load(VERSION, machine)) !== null,
     isSaved: (machine) => !unsaved.has(machine),
-    async save(version, key, machine) {
+    save(version, key, machine) {
+      const request = Symbol();
+      const current = () => wanted.get(machine) === request;
       reading.delete(machine);
       kept.set(machine, key);
-      try {
-        await store.save(version, key, machine);
-        unsaved.delete(machine);
-      } catch (error) {
-        unsaved.add(machine);
-        throw error;
-      }
+      wanted.set(machine, request);
+      // One write at a time, so an older key never replaces a newer one.
+      const written = (writing.get(machine) ?? Promise.resolve()).then(async () => {
+        if (!current()) return;
+        try {
+          await store.save(version, key, machine);
+          if (current()) unsaved.delete(machine);
+        } catch (error) {
+          if (current()) unsaved.add(machine);
+          throw error;
+        } finally {
+          // The key was forgotten while the keyring was waiting, so remove what was just written.
+          if (!wanted.has(machine)) await forget(machine);
+        }
+      });
+      writing.set(
+        machine,
+        written.catch(() => {}),
+      );
+      return written;
     },
-    async clear(machine) {
-      reading.delete(machine);
-      kept.delete(machine);
-      unsaved.delete(machine);
-      await store.clear(machine);
-    },
+    clear: forget,
   };
 }
 
@@ -100,6 +120,7 @@ function createLinuxSetup({
   changed = () => {},
   engine = engineFolder(),
   install = installLinuxEngine,
+  verify = readVerifiedDirectory,
   signIn = signInForKey,
   installLink = installQuickLink,
   bluetooth = bluetoothState,
@@ -114,7 +135,11 @@ function createLinuxSetup({
     );
   async function status() {
     const [hasEngine, hasKey, state, quick, canQuick] = await Promise.all([
-      exists(engine),
+      // A damaged engine counts as missing, so setup offers the download again.
+      verify(engine).then(
+        () => true,
+        () => false,
+      ),
       keyStore.has(MACHINE).catch(() => false),
       bluetooth(),
       exists(quickLink),

@@ -145,10 +145,10 @@ export default function CutterPanel({
   useEffect(() => {
     onJobActive?.(cutting || (connected && pending));
   }, [onJobActive, cutting, connected, pending]);
-  // A key the cutter refused has been removed, so offer setup again.
+  // A refused key has been removed, and a damaged engine must be downloaded again.
   useEffect(() => {
-    if (linux && savedKey === false) refreshJoySetup();
-  }, [linux, savedKey]);
+    if (linux && (savedKey === false || error)) refreshJoySetup();
+  }, [linux, savedKey, error]);
   async function run(action: () => Promise<CutterState>) {
     setPending(true);
     setError('');
@@ -218,14 +218,7 @@ export default function CutterPanel({
       </p>
       {!model.directConnect ? (
         <p role="status">{model.unavailableReason}</p>
-      ) : model.matless && (!api || !available || !state.supported) ? (
-        <p role="status">Joy 2 requires the Windows or Linux desktop app and Bluetooth LE.</p>
-      ) : !api || !state.supported || (linux && !available) ? (
-        <p>
-          Direct cutter control requires the Windows or macOS desktop app. Printing and exports
-          remain available here.
-        </p>
-      ) : needsSetup ? (
+      ) : needsSetup && available ? (
         <section className="cutter-test" aria-label="Cutter setup">
           <p>
             Skarix needs a one-time setup before it can cut with your Joy 2. It takes about five
@@ -235,6 +228,13 @@ export default function CutterPanel({
             Set up Joy 2
           </button>
         </section>
+      ) : model.matless && (!api || !available || !state.supported) ? (
+        <p role="status">Joy 2 requires the Windows or Linux desktop app and Bluetooth LE.</p>
+      ) : !api || !state.supported || (linux && !available) ? (
+        <p>
+          Direct cutter control requires the Windows or macOS desktop app. Printing and exports
+          remain available here.
+        </p>
       ) : (
         <>
           {otherMachineConnected && (
