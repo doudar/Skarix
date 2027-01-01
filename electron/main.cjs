@@ -8,6 +8,7 @@ const {
   nativeImage,
   net,
   safeStorage,
+  session,
   shell,
 } = require('electron');
 const crypto = require('node:crypto');
@@ -64,11 +65,14 @@ for (const command of ['begin', 'page', 'finish', 'abort']) {
     return printing[command](event.sender, ...args);
   });
 }
+const protectedKeys = require('./cutter/protected-key.cjs').createProtectedKeyStore({
+  safeStorage,
+  directory: () => app.getPath('userData'),
+});
+const linuxSetup = process.platform === 'linux' ? require('./linux/setup.cjs') : undefined;
+const keyStore = linuxSetup ? linuxSetup.rememberingKeyStore(protectedKeys) : protectedKeys;
 const cutter = createCutterController({
-  keyStore: require('./cutter/protected-key.cjs').createProtectedKeyStore({
-    safeStorage,
-    directory: () => app.getPath('userData'),
-  }),
+  keyStore,
   onState: (state) => {
     for (const window of BrowserWindow.getAllWindows())
       if (!window.isDestroyed()) window.webContents.send('cutter-state', state);
@@ -83,6 +87,34 @@ function checkCutterSender(event) {
   )
     throw new Error('Cutter access is limited to the Skarix workspace.');
 }
+const setup = linuxSetup?.createLinuxSetup({
+  keyStore,
+  electron: { BrowserWindow, session, net },
+  helper: app.isPackaged
+    ? path.join(process.resourcesPath, 'skarix-link')
+    : path.join(__dirname, '../build/linux/skarix-link'),
+  notify: (progress) => {
+    for (const window of BrowserWindow.getAllWindows())
+      if (!window.isDestroyed()) window.webContents.send('cutter-setup-progress', progress);
+  },
+  changed: () => {
+    for (const window of BrowserWindow.getAllWindows())
+      if (!window.isDestroyed()) window.webContents.send('cutter-setup-changed');
+  },
+});
+for (const [channel, action] of [
+  ['status', () => setup.status()],
+  ['engine', (_event, agreed) => setup.getEngine(agreed)],
+  ['engine-cancel', () => setup.cancelEngine()],
+  ['sign-in', (event, agreed) => setup.getKey(senderWindow(event), agreed)],
+  ['bluetooth', () => setup.bluetoothOn()],
+  ['speed', () => setup.speedUp()],
+])
+  if (setup)
+    ipcMain.handle(`cutter-setup-${channel}`, (event, agreed) => {
+      checkCutterSender(event);
+      return action(event, agreed);
+    });
 ipcMain.handle('materials-import', (event) => {
   checkCutterSender(event);
   return require('./material-import.cjs').importDesignSpaceMaterials();
@@ -146,6 +178,7 @@ let aiDesignBridge;
 app.on('before-quit', (event) => {
   if (cutterQuitReady) return;
   event.preventDefault();
+  setup?.close();
   void Promise.allSettled([cutter.close(), aiDesignBridge?.stop()]).finally(() => {
     cutterQuitReady = true;
     app.quit();
@@ -524,6 +557,7 @@ function createWindow() {
     if (/^https:\/\/(help\.cricut\.com)\//.test(url)) shell.openExternal(url);
     else if (/^https:\/\/github\.com\/(?:doudar\/Skarix|Go2Engle\/CriProx)(?:\/|$)/.test(url))
       shell.openExternal(url);
+    else if (url === 'https://cricut.com/en/legal#terms-of-use') shell.openExternal(url);
     else if (/^https:\/\/ko-fi\.com\/go2engle(?:\/|$)/.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });

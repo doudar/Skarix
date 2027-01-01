@@ -17,6 +17,12 @@ import StickerStudio from './components/StickerStudio';
 import AiDesignSettings from './components/AiDesignSettings';
 import UpdatesPanel, { INITIAL_UPDATE_STATE } from './components/UpdatesPanel';
 import UpdateCard, { UpdateNotice, type UpdateControls } from './components/UpdateCard';
+import JoySetupDialog, {
+  JoySetupSettings,
+  openJoySetup,
+  useJoySetupRequest,
+} from './components/JoySetup';
+import { createTestCut, withPreferredMachine } from './lib/joy-setup';
 import { useAiDesignBridge } from './lib/use-ai-design';
 import {
   listRecentProjects,
@@ -60,6 +66,15 @@ export default function App() {
   const [library, setLibrary] = useState<ProjectLibrarySnapshot | null>(null);
   const [legacyDraft, setLegacyDraft] = useState<unknown>();
   const [message, setMessage] = useState('');
+  const [joySetup, setJoySetup] = useState(false);
+  // Other systems connect through Design Space, so they have nothing to set up here.
+  const settingsPages = [
+    'Appearance',
+    'AI design',
+    ...(window.skarix?.platform === 'linux' ? ['Cricut Setup'] : []),
+    'Updates',
+  ];
+  useJoySetupRequest(useCallback(() => setJoySetup(true), []));
   const [busy, setBusy] = useState(false);
   const [studioBusy, setStudioBusy] = useState(true);
   const [draft, setDraft] = useState<StickerProject>();
@@ -67,6 +82,7 @@ export default function App() {
     sequence: number;
     project: StickerProject;
     recentId?: string;
+    view?: 'print';
   }>();
   const [titleHost, setTitleHost] = useState<HTMLDivElement | null>(null);
   const [actionsHost, setActionsHost] = useState<HTMLDivElement | null>(null);
@@ -160,8 +176,8 @@ export default function App() {
       setBusy(false);
     }
   }
-  function openProject(project: StickerProject, recentId?: string) {
-    setRequest({ sequence: Date.now(), project, recentId });
+  function openProject(project: StickerProject, recentId?: string, view?: 'print') {
+    setRequest({ sequence: Date.now(), project, recentId, view });
     setView('studio');
   }
   function exportLegacy(value: unknown, name: string) {
@@ -334,7 +350,9 @@ export default function App() {
           <section className="skarix-start" aria-label="Start a project">
             <button
               disabled={busy || studioBusy}
-              onClick={() => void run(async () => openProject(newStickerProject()))}
+              onClick={() =>
+                void run(async () => openProject(withPreferredMachine(newStickerProject())))
+              }
             >
               <FilePlus2 />
               <strong>Blank canvas</strong>
@@ -343,7 +361,11 @@ export default function App() {
             </button>
             <button
               disabled={busy || studioBusy}
-              onClick={() => void run(async () => openProject(await createStarterProject()))}
+              onClick={() =>
+                void run(async () =>
+                  openProject(withPreferredMachine(await createStarterProject())),
+                )
+              }
             >
               <Sparkles />
               <strong>Meet Skarix</strong>
@@ -461,6 +483,17 @@ export default function App() {
           Print & cut
         </button>
       </div>
+      {joySetup && (
+        <JoySetupDialog
+          editing={studioBusy}
+          onClose={() => setJoySetup(false)}
+          onTestCut={() =>
+            void run(async () => {
+              openProject(await createTestCut(), undefined, 'print');
+            })
+          }
+        />
+      )}
       <StickerStudio
         open={view === 'studio'}
         printRequest={printRequest}
@@ -516,7 +549,7 @@ export default function App() {
             </button>
           </div>
           <nav className="settings-page-nav">
-            {['Appearance', 'AI design', 'Updates'].map((page) => (
+            {settingsPages.map((page) => (
               <button
                 key={page}
                 disabled={installing}
@@ -547,6 +580,14 @@ export default function App() {
             </section>
           )}
           {settingsPage === 'AI design' && <AiDesignSettings />}
+          {settingsPage === 'Cricut Setup' && (
+            <JoySetupSettings
+              onOpen={() => {
+                setSettings(false);
+                openJoySetup();
+              }}
+            />
+          )}
           {settingsPage === 'Updates' && <UpdatesPanel {...updateControls} />}
         </dialog>
       )}

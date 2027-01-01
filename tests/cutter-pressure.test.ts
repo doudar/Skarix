@@ -80,7 +80,11 @@ function fixture(withScan = false) {
         active.push(false);
       },
     },
-    moveSkill: { getCarriageStatus: async () => ({ carriageState: 'idle', queuedMovesCount: 0 }) },
+    moveSkill: {
+      getCarriageStatus: async () => ({ carriageState: 'idle', queuedMovesCount: 0 }),
+      getMaxLineToMovementSettings3D: async (): Promise<any> => 'line limit',
+      getMaxMoveToMovementSettings3D: async (): Promise<any> => 'move limit',
+    },
     toolSkill: { getInitialTools: async () => new Set(['fine-point']) },
     plotJob: {
       registerEventsCallback: async (cb: any) => {
@@ -261,6 +265,21 @@ test('Joy 2 refuses mismatched scan modes or a failed activation before starting
   await assert.rejects(startPressureTest({ ...scanned, settings: joy }), /scan mode/);
   assert.equal(scanned.counts().started, 0);
   assert.deepEqual(scanned.active, []);
+  const unknown = fixture();
+  unknown.device.moveSkill.getMaxMoveToMovementSettings3D = async () => undefined;
+  await assert.rejects(startPressureTest({ ...unknown, settings: joy }), /how fast/);
+  assert.equal(unknown.counts().started, 0);
+  let limits: unknown;
+  const limited = fixture();
+  await startPressureTest({
+    ...limited,
+    settings: joy,
+    build: (api: unknown, input: unknown, given: unknown) => {
+      limits = given;
+      return limited.build(api, input);
+    },
+  });
+  assert.deepEqual(limits, { line: 'line limit', move: 'move limit' });
   f.device.uxStateMachineSkill.enterActiveState = async () => {
     throw Error('activation failed');
   };
@@ -291,6 +310,8 @@ test('Joy 2 loads a registered mat automatically and ejects it after a confirmed
   assert.equal(f.counts().resumed, 1);
   await f.emit('WaitingForMaterialMeasurement');
   await f.emit('WaitingForPlotStart');
+  assert.equal(f.counts().resumed, 2, 'The start must wait for the callback to return');
+  t.mock.timers.tick(100);
   assert.equal(f.counts().resumed, 3);
   await f.emit('PrintThenCutFiducialScanStarted');
   await f.emit('PrintThenCutFiducialScanCompleted', undefined, {
@@ -374,6 +395,8 @@ test('Joy 2 feeds after each load and unload callback and waits for a manual too
   await f.emit('WaitingForMaterialMeasurement');
   await f.emit('WaitingForMaterialMeasurement');
   await f.emit('WaitingForPlotStart');
+  assert.equal(f.counts().resumed, 2);
+  t.mock.timers.tick(100);
   await f.emit('PlotStarted');
   assert.equal(f.counts().resumed, 3);
   await f.emit('WaitingForUserAction', undefined, {
@@ -465,4 +488,76 @@ test('Explore 5 keeps button-based feeding and no Joy 2 activation', async (t) =
   await job.cancel();
   await job.done;
   assert.deepEqual(f.active, []);
+});
+
+test('other cutters never offer engine error fields as a message', async () => {
+  const f = fixture();
+  f.device.plotJob.start = async () => {
+    throw Object.assign(Error('engine'), { reason: { serial: '123' } });
+  };
+  const job = await startPressureTest({ ...f, settings });
+  await assert.rejects(job.done, (error: any) => error.userMessage === undefined);
+});
+
+test('Joy 2 says why a job stopped without repeating raw engine text', async () => {
+  class MaterialTooShort extends Error {
+    detectedLength = { inches: 3.9 };
+  }
+  class EndOfMaterial {}
+  class PressureMachinesGenericError {
+    code = 42;
+    message = 'serial 123';
+  }
+  class AlignFailed extends Error {
+    reason = new PressureMachinesGenericError();
+  }
+  class ToolMissing extends Error {
+    reason = new EndOfMaterial();
+  }
+  const stop = async (error?: Error) => {
+    const f = fixture();
+    const build = f.build;
+    const job = await startPressureTest({
+      ...f,
+      api: {
+        Bifrost: {
+          ...f.api.Bifrost,
+          PressureMachinesPlotJobError: { MaterialTooShort, ToolMissing, AlignFailed },
+          PressureMachinesGenericError,
+          AlignError: Object.assign(() => {}, { EndOfMaterial }),
+        },
+      },
+      build: async (api: unknown, input: unknown) => {
+        const built = await build(api, input);
+        return {
+          ...built,
+          config: Object.assign(built.config, { materialLengthToMeasure: { inches: 4 } }),
+        };
+      },
+      settings: joy,
+      autoStart: true,
+    });
+    await f.emit('MaterialMeasurementStarted');
+    if (error) await f.emit('WaitingForMaterialUnload', error);
+    await new Promise(setImmediate);
+    assert.equal(f.counts().cancelled, error ? 1 : 0);
+    f.finish();
+    return job.done.then(
+      () => assert.fail('must not succeed'),
+      (e: any) => e.userMessage,
+    );
+  };
+  assert.match(
+    await stop(new MaterialTooShort()),
+    /too short.*99\.1 mm \(3\.90 in\).*101\.6 mm \(4\.00 in\)/,
+  );
+  assert.match(
+    await stop(new ToolMissing('serial 123')),
+    /stopped the job: tool missing \(AlignError\.EndOfMaterial\)\./,
+  );
+  assert.match(await stop(new AlignFailed()), /stopped the job: align failed \(code 42\)\. Check/);
+  for (const reason of [await stop(Error('serial 123')), await stop()]) {
+    assert.match(reason, /last step: (MaterialMeasurementStarted|WaitingForMaterialUnload)/);
+    assert.doesNotMatch(reason, /123/);
+  }
 });

@@ -24,3 +24,8 @@ The optional MCP design server uses the official Model Context Protocol SDK
 (server, node and core packages) under Apache License 2.0, plus Hono,
 @hono/node-server and Zod under the MIT License. Their complete license notices
 are included in THIRD_PARTY_LICENSES.txt.
+
+Joy 2 support on Linux uses @particle/dbus-next under the MIT License to reach
+the system Bluetooth service, and libarchive-wasm under the MIT License to
+unpack files the user downloads from Cricut. Their license notices, and those
+of the libraries they include, are in THIRD_PARTY_LICENSES.txt.

@@ -20,7 +20,8 @@ function createCutterController({
     child,
     closing,
     childProvider,
-    selectedMachine = getMachine('explore-5'),
+    // Until something connects, report support for a cutter this platform can drive.
+    selectedMachine = getMachine(platform === 'linux' ? 'joy-2' : 'explore-5'),
     storageWork = Promise.resolve(),
     nextId = 0,
     pending,
@@ -161,10 +162,10 @@ function createCutterController({
       const machine = getMachine(options.machine ?? 'explore-5');
       if (!machine.directConnect) throw Error(machine.unavailableReason);
       if (!getProvider(machine).platforms.includes(platform))
-        throw Error('This cutter provider requires the Windows or macOS desktop app.');
+        throw Error('This cutter provider requires the Windows, macOS or Linux desktop app.');
       if (!getProvider(machine).transports(machine, platform).includes(options.transport))
         throw Error(
-          'Choose a supported connection type. macOS currently supports Explore 5 over Bluetooth LE.',
+          'Choose a supported connection type. macOS supports Explore 5 and Linux supports Joy 2, both over Bluetooth LE. Other direct connections need Windows.',
         );
       if (!['disconnected', 'error'].includes(state.status))
         throw Error('Disconnect the current cutter before connecting another machine.');
@@ -185,7 +186,9 @@ function createCutterController({
           status: 'disconnected',
           encrypted: false,
           message:
-            'Saved cutter key forgotten. A current Design Space sign-in is needed to connect again.',
+            platform === 'linux'
+              ? 'Saved cutter key forgotten. Sign in to Cricut to connect again.'
+              : 'Saved cutter key forgotten. A current Design Space sign-in is needed to connect again.',
         });
         return snapshot();
       } catch {

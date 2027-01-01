@@ -26,7 +26,7 @@ Install the desktop app, open it, and choose **Meet Skarix** to explore an edita
 | **Your own studio** | Make product labels, planner stickers, decals or a one-off illustration. Start blank, import artwork, or take apart the editable starter sticker. |
 | **Editable artwork** | Build with text, shapes and Bézier paths. Add gradients, textures and shadows; organize layers into groups; reuse repeated details. |
 | **Precise layouts** | Set physical dimensions, align designs, arrange copies and nest a sheet. Trace transparent artwork into custom sticker outlines with a border measured in millimeters. |
-| **Print and cut** | Prepare marked pages and matching contours. Experimental Joy 2 support on Windows lets you cut printed stickers one half-sheet at a time or draw and cut directly on Smart Vinyl. |
+| **Print and cut** | Prepare marked pages and matching contours. Experimental Joy 2 support on Windows and Linux lets you cut printed stickers one half-sheet at a time or draw and cut directly on Smart Vinyl. |
 | **Local projects** | Keep working drafts on your computer and save portable project files with your editable designs. Existing sticker projects remain readable. |
 | **Optional AI design** | Let an MCP client help create and refine artwork in the live editor, with Undo. You review the result and operate the printer and cutter. |
 
@@ -37,7 +37,7 @@ Install the desktop app, open it, and choose **Meet Skarix** to explore an edita
 1. Choose **Meet Skarix**, **Blank canvas**, or **Open project** on Home.
 2. Create or import artwork in the **Editor**. Use **Add shape**, text and drawing tools, set the physical dimensions, and choose **Trace outline** for a sticker that follows your artwork. Inspect the pink cut line.
 3. Arrange copies on your sheet and choose the exact machine and material.
-4. Open **Print & cut**. Print marked pages at **actual size / 100%**. For [Joy 2](docs/CRICUT-WORKFLOW.md#joy-2-on-windows), trim each page along the center line or skip printing for matless vinyl.
+4. Open **Print & cut**. Print marked pages at **actual size / 100%**. For [Joy 2](docs/CRICUT-WORKFLOW.md#joy-2), trim each page along the center line or skip printing for matless vinyl.
 5. Review the job, check the material and tools, then start the cutter. Follow the [print and cut guide](docs/CRICUT-WORKFLOW.md) for setup and alignment.
 
 ![Five-step Skarix workflow: design artwork, arrange a sheet, inspect print and cut previews, print at 100 percent, then cut the matching contours](docs/assets/skarix-workflow.svg)
@@ -70,9 +70,10 @@ You can create artwork and prepare files before connecting hardware. Direct cutt
 | **Explore 5 · macOS Bluetooth LE** | Connection and cutting have been physically tested. |
 | **Maker 5** | Experimental connection and registered cutting; requires a Maker 5 material profile. Not physically tested. |
 | **Joy 2 · Windows Bluetooth LE** | Experimental [Print Then Cut](docs/CRICUT-WORKFLOW.md#joy-2-print-then-cut) on numbered Letter/A4 halves and [matless drawing and cutting](docs/CRICUT-WORKFLOW.md#joy-2-without-a-mat) on Smart Vinyl. Awaiting hardware testing. |
-| **Other Cricut models, Linux direct cutting, Silhouette** | No implemented direct driver for this workflow. Check the guide before planning a hardware setup. |
+| **Joy 2 · Linux Bluetooth LE** | The same experimental workflows, with a [guided first-time setup](docs/CRICUT-WORKFLOW.md#joy-2-on-linux) inside Skarix. A matless cut has been physically tested; pens and Print Then Cut have not. [Read about Cricut’s terms first](docs/CRICUT-WORKFLOW.md#before-you-set-up-joy-2-on-linux). |
+| **Other Cricut models, other cutters on Linux, Silhouette** | No implemented direct driver for this workflow. Check the guide before planning a hardware setup. |
 
-Direct Cricut control uses inspected components from an installed Design Space runtime on Windows or macOS. Read the [hardware setup, material and print instructions](docs/CRICUT-WORKFLOW.md) before connecting. Test a new material or layout before making a full batch.
+Direct Cricut control uses inspected components from an installed Design Space runtime on Windows or macOS. On Linux, Skarix gets the same components from Cricut’s installer during setup. Read the [hardware setup, material and print instructions](docs/CRICUT-WORKFLOW.md) before connecting. Test a new material or layout before making a full batch.
 
 ## Keep your work and keep creating
 

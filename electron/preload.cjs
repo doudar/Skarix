@@ -57,6 +57,28 @@ contextBridge.exposeInMainWorld(
         return () => ipcRenderer.removeListener('cutter-state', listener);
       },
     }),
+    ...(process.platform === 'linux'
+      ? {
+          setup: Object.freeze({
+            status: () => ipcRenderer.invoke('cutter-setup-status'),
+            getEngine: (agreed) => ipcRenderer.invoke('cutter-setup-engine', agreed),
+            cancelEngine: () => ipcRenderer.invoke('cutter-setup-engine-cancel'),
+            signIn: (agreed) => ipcRenderer.invoke('cutter-setup-sign-in', agreed),
+            turnOnBluetooth: () => ipcRenderer.invoke('cutter-setup-bluetooth'),
+            speedUp: () => ipcRenderer.invoke('cutter-setup-speed'),
+            onChanged: (callback) => {
+              const listener = () => callback();
+              ipcRenderer.on('cutter-setup-changed', listener);
+              return () => ipcRenderer.removeListener('cutter-setup-changed', listener);
+            },
+            onProgress: (callback) => {
+              const listener = (_event, progress) => callback(progress);
+              ipcRenderer.on('cutter-setup-progress', listener);
+              return () => ipcRenderer.removeListener('cutter-setup-progress', listener);
+            },
+          }),
+        }
+      : {}),
     cricut: Object.freeze({
       inspect: () => ipcRenderer.invoke('cricut-installation'),
       open: () => ipcRenderer.invoke('cricut-open'),

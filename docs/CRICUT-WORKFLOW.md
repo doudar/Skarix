@@ -5,7 +5,7 @@ Skarix retains CriProx's shared design, print, material, and cutting tools. Expl
 ## Prepare a design
 
 1. On Home, choose **Meet Skarix** for an editable example or open the **Editor** to import artwork.
-2. Choose a machine and set physical artwork dimensions. For registered printing, choose Letter or A4 paper. For **Joy 2**, follow [Joy 2 on Windows](#joy-2-on-windows).
+2. Choose a machine and set physical artwork dimensions. For registered printing, choose Letter or A4 paper. For **Joy 2**, follow [Joy 2](#joy-2).
 3. Arrange copies, inspect **Show cuts**, and check the contours. To follow a transparent image, select the artwork, open **Edit design**, and choose **Trace outline**.
 4. Choose a material and review pressure and passes. **Manage materials** retains cached Design Space materials and local presets.
 
@@ -57,9 +57,40 @@ Skarix generates the artwork, print PDF and matching contours. Direct control al
 
 Quit Design Space before connecting in Skarix. After an update, select the same cutter model and use the same Windows or macOS account so Skarix can try your saved key. The cutter must authenticate on every connection.
 
-## Joy 2 on Windows
+## Joy 2
 
-In **Editor → Sheet setup**, choose **Joy 2**. Direct control requires the Windows desktop app and Bluetooth LE. For first-time setup, follow the Design Space prompts, then close Design Space before connecting in Skarix. Both workflows are experimental and still need hardware testing in Skarix. Start with a small design. See the [Joy 2 quick start guide](https://help.cricut.com/hc/en-us/articles/36545520180887-Cricut-Joy-2-Quick-Start-Guide).
+In **Editor → Sheet setup**, choose **Joy 2**. Skarix also picks a matching Joy 2 material. Direct control requires the Windows or Linux desktop app and Bluetooth LE. Both workflows are experimental. A matless cut has been physically tested on Linux. Pen drawing, Print Then Cut and Joy 2 on Windows still need hardware testing. Start with a small design. See the [Joy 2 quick start guide](https://help.cricut.com/hc/en-us/articles/36545520180887-Cricut-Joy-2-Quick-Start-Guide).
+
+### Joy 2 on Windows
+
+For first-time setup, follow the Design Space prompts, then close Design Space before connecting in Skarix.
+
+### Joy 2 on Linux
+
+Cricut does not make Design Space for Linux, so Skarix gets what it needs during setup.
+
+#### Before you set up Joy 2 on Linux
+
+Cricut has not approved this, and it may break [Cricut’s Terms of Use](https://cricut.com/en/legal#terms-of-use). Setup downloads Cricut’s Windows app and keeps part of it. It also signs in to your Cricut account the way Design Space does, because Cricut has no sign-in for other apps. The terms limit how Cricut’s software and account service may be used, and say Cricut can close accounts that break them. Read the terms and decide for yourself. Skarix asks you to agree before it downloads anything or opens the sign-in page. Designing, printing and exporting need none of this.
+
+#### Set up and connect
+
+Open **Settings → Cricut Setup**, choose **Set up Joy 2** and follow the steps. This page appears only on Linux. You do this once, and it takes about five minutes. You need an internet connection, about 1 GB of free space and a Cricut account.
+
+1. **Get the cutting engine.** Skarix downloads Design Space for Windows from Cricut (410 MB), checks it, keeps the four engine files and deletes the rest. They are saved in `~/.local/share/skarix/engine`. Nothing from Cricut comes with Skarix.
+2. **Sign in to Cricut.** Cricut’s own page opens in a new window, with its address in the title bar. Skarix uses the sign-in for one request, to get the key your Joy 2 asks for. It saves the key in protected storage and forgets the sign-in. Without a desktop keyring such as KWallet or GNOME Keyring, the key is kept only until you close Skarix.
+3. **Cut without pauses (optional).** Linux talks to a Joy 2 slowly, so it can stop for a few seconds between shapes. This step asks for your password once and installs a small helper, `/usr/local/libexec/skarix-link`, that may change the speed of a Bluetooth connection and does nothing else. To remove it, run `sudo rm /usr/local/libexec/skarix-link`.
+4. **Connect your Joy 2.** Turn it on and keep it nearby. Do not pair it in your Bluetooth settings.
+
+Choose **Make a test cut** at the end to try a small heart on Smart Vinyl. To run setup again, go back to **Settings → Cricut Setup**.
+
+| If this happens | Try this |
+| --- | --- |
+| Skarix cannot find your Joy 2 | Turn it off and on, and move it closer. Close the Cricut app on every phone, tablet and computer, because the Joy 2 accepts one connection at a time. |
+| Joy 2 loads, measures and ejects the vinyl without cutting | Read the message in **Print & cut**. Usually the piece is too short. Try one at least 13 cm (5 in) long. |
+| Skarix cannot find a Bluetooth adapter | Check that Bluetooth is on and that no virtual machine is using the adapter. A USB Bluetooth adapter works too. |
+| The saved key is refused | Choose **Set up Joy 2** and sign in to Cricut again. |
+| The faster cutting step fails | Skip it. Cutting works without it, with pauses. It needs `pkexec` and `setcap`, which most desktops include. |
 
 ### Joy 2 Print Then Cut
 
@@ -78,7 +109,7 @@ Print on a full page and cut one numbered half at a time. Use a **4.5 × 12 inch
 2. Review the selected sheet. Skarix trims blank space around the group while keeping the paths at their original size and spacing. If they span more than 114.3 mm (4.5 in) across, choose **Auto arrange** or resize the designs.
 3. Choose **Cut all paths** (default), **Draw all paths**, or **Draw open paths, cut closed paths**. Drawing follows the same contours as cutting. The pen uses one pass at 60 g.
 4. Connect the cutter. Install the blade for cutting or the pen for drawing and mixed jobs.
-5. Use 5.5-inch Smart Vinyl. Allow 12.7 mm on each side, 25.4 mm above the design and 12.7 mm below. Use at least 101.6 mm (4 in) of vinyl even for a small design. See [Cricut’s Smart Materials guide](https://help.cricut.com/hc/en-us/articles/1500007912041-All-About-Smart-Materials).
+5. Use 5.5-inch Smart Vinyl. Allow 12.7 mm on each side, 25.4 mm above the design and 12.7 mm below. Use at least 101.6 mm (4 in) of vinyl even for a small design, and cut it a little longer, because Joy 2 ejects vinyl that measures short. See [Cricut’s Smart Materials guide](https://help.cricut.com/hc/en-us/articles/1500007912041-All-About-Smart-Materials).
 6. Confirm the material and tool, then choose **Start job**. Feed the vinyl straight when prompted. Loading, measurement and unloading are automatic. In a mixed job the pen goes first. When prompted, replace it with the blade and choose **Resume**.
 
 ## Direct Explore 5 cutting

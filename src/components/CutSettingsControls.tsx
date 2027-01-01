@@ -59,7 +59,8 @@ export default function CutSettingsControls({
     try {
       const next = readMaterialLibrary();
       setLibrary(next);
-      if (!next.imported && window.skarix?.materials) {
+      // Linux has no Design Space whose materials could be read.
+      if (!next.imported && window.skarix?.materials && window.skarix.platform !== 'linux') {
         setBusy(true);
         void importMaterialLibrary()
           .then((result) => {

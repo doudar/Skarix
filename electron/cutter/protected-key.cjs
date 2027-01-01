@@ -15,8 +15,12 @@ function createProtectedKeyStore({ safeStorage, directory, platform = process.pl
     );
   };
   async function available() {
+    if (!['win32', 'darwin', 'linux'].includes(platform)) return false;
+    if (!(await safeStorage.isAsyncEncryptionAvailable())) return false;
+    // Without a desktop keyring, Linux would only scramble the key with a fixed password.
     return (
-      ['win32', 'darwin'].includes(platform) && (await safeStorage.isAsyncEncryptionAvailable())
+      platform !== 'linux' ||
+      !['basic_text', 'unknown', undefined].includes(safeStorage.getSelectedStorageBackend?.())
     );
   }
   async function save(applicationVersion, key, machine = 'explore-5') {
@@ -43,9 +47,10 @@ function createProtectedKeyStore({ safeStorage, directory, platform = process.pl
   }
   async function read(machine) {
     try {
-      if (!(await available())) return null;
       const target = file(machine);
+      // Look for a saved key first. Opening a desktop keyring can ask for a password.
       if ((await fs.stat(target)).size > 128 * 1024) return null;
+      if (!(await available())) return null;
       const decrypted = await safeStorage.decryptStringAsync(await fs.readFile(target));
       const record = JSON.parse(decrypted.result);
       // The stored version identifies the build that saved this model's key.

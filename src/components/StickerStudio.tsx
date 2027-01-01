@@ -15,6 +15,7 @@ import {
 import { printPdf } from '../lib/direct-print';
 import { generateMarkedPrint, generatedPrintBundle } from '../lib/generated-print';
 import { MACHINE_NAMES } from '../lib/machine-guides';
+import { settingsForMachine } from '../lib/joy-setup';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { runStickerLayout } from '../lib/sticker-layout-task';
 import WorkspaceContextMenu, { type WorkspaceMenuTarget } from './WorkspaceContextMenu';
@@ -134,7 +135,12 @@ export default function StickerStudio({
   printRequest: number;
   titleHost: HTMLDivElement | null;
   actionsHost: HTMLDivElement | null;
-  request?: { sequence: number; project?: StickerProject; recentId?: string };
+  request?: {
+    sequence: number;
+    project?: StickerProject;
+    recentId?: string;
+    view?: 'print';
+  };
   onDraft?: (project: StickerProject) => void;
   onRemember?: (project: StickerProject, fresh?: boolean | string) => Promise<void>;
   onAiOpen?: (fresh?: boolean) => void;
@@ -308,7 +314,7 @@ export default function StickerStudio({
       );
       if (!opened) return;
       setDesigner(undefined);
-      setView('edit');
+      setView(request.view ?? 'edit');
     });
   }, [request?.sequence, loaded, busy]);
   function clipboardAction(action: 'copy' | 'cut' | 'paste') {
@@ -1144,6 +1150,13 @@ export default function StickerStudio({
                     commit({
                       ...project,
                       machine: machine as StickerProject['machine'],
+                      settings: {
+                        ...project.settings,
+                        ...settingsForMachine(
+                          project.settings,
+                          machine as StickerProject['machine'],
+                        ),
+                      },
                       capture: undefined,
                     })
                   }

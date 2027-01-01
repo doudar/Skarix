@@ -11,6 +11,7 @@ const { brotliDecompressSync } = require('node:zlib');
 const { pathToFileURL } = require('node:url');
 const { findCricutInstallation } = require('../cricut-installation.cjs');
 const { CLIENT_VERSIONS } = require('./versions.cjs');
+const { findLinuxEngine } = require('../linux/engine.cjs');
 
 const VERIFIED_FILES = {
   'design-space-app/chunk-TO5TFYMB.js':
@@ -144,7 +145,40 @@ async function readVerifiedRuntime(archive) {
   }
 }
 
+// Linux keeps the engine files loose in one folder. They must match the same pinned hashes.
+async function readVerifiedDirectory(directory) {
+  const names = new Set(await fs.readdir(directory));
+  const build = builds.find(({ entry, clientVersion }) => clientVersion && names.has(entry));
+  if (!build) throw Error('Unverified cutting engine. Choose Set up Joy 2 to get it again.');
+  const result = {};
+  for (const [name, expected] of Object.entries(build.manifest)) {
+    const handle = await fs.open(path.join(directory, path.posix.basename(name))).catch(() => {});
+    let bytes;
+    try {
+      // Check and read the same open file, so it cannot be swapped in between.
+      const stat = await handle?.stat();
+      if (!stat?.isFile() || stat.size < 1 || stat.size > 30 * 1024 * 1024)
+        throw Error(
+          `Missing or invalid runtime component: ${name}. Choose Set up Joy 2 to get it again.`,
+        );
+      bytes = await handle.readFile();
+    } finally {
+      await handle?.close();
+    }
+    if (createHash('sha256').update(bytes).digest('hex') !== expected)
+      throw Error(
+        `Unverified Cricut runtime component: ${name}. Choose Set up Joy 2 to get it again.`,
+      );
+    result[name] = bytes;
+  }
+  return result;
+}
+
 async function verifiedInstallation(installation) {
+  if (installation?.platform === 'linux' && installation.engineDirectory) {
+    const files = await readVerifiedDirectory(installation.engineDirectory);
+    return { files, build: builds.find(({ entry }) => files[`design-space-app/${entry}`]) };
+  }
   if (!['win32', 'darwin'].includes(installation?.platform) || !installation.archivePath)
     throw Error(
       'Direct cutting requires an inspected Design Space installation on Windows or macOS.',
@@ -156,7 +190,9 @@ async function verifiedInstallation(installation) {
   return { files, build };
 }
 async function loadInstalledRuntime() {
-  const installation = await findCricutInstallation();
+  const installation = await (process.platform === 'linux'
+    ? findLinuxEngine()
+    : findCricutInstallation());
   const { files, build } = await verifiedInstallation(installation);
   const source = files[`design-space-app/${build.entry}`].toString('utf8');
   const start = source.indexOf(build.start),
@@ -203,4 +239,9 @@ async function loadInstalledRuntime() {
   }
 }
 
-module.exports = { loadInstalledRuntime, readVerifiedRuntime, verifiedInstallation };
+module.exports = {
+  loadInstalledRuntime,
+  readVerifiedDirectory,
+  readVerifiedRuntime,
+  verifiedInstallation,
+};

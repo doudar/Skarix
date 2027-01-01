@@ -195,8 +195,14 @@ function prepareSheetJob(text, sheetIndex) {
     contourCount: contours.length,
   };
 }
-async function buildPreparedJob(api, prepared) {
-  const built = await buildPressurePlot(api, prepared.settings, prepared.paths, prepared.scan);
+async function buildPreparedJob(api, prepared, limits) {
+  const built = await buildPressurePlot(
+    api,
+    prepared.settings,
+    prepared.paths,
+    prepared.scan,
+    limits,
+  );
   if ((prepared.settings.feed === 'matted') !== !!built.config.ptcConfig)
     throw Error('Could not prepare the registration scan.');
   return { ...built, prepared };
@@ -217,7 +223,7 @@ async function startSheetJob({ api, device, request, onUpdate, onPhase, machine 
     onPhase,
     autoStart: true,
     requireScan: prepared.settings.feed === 'matted',
-    build: () => buildPreparedJob(api, prepared),
+    build: (_api, _settings, limits) => buildPreparedJob(api, prepared, limits),
   });
   return { ...job, feed: prepared.settings.feed };
 }

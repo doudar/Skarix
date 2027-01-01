@@ -210,7 +210,7 @@ function MatlessPanel({
             <p>
               Feed the top edge first. Use 5.5-inch Smart Vinyl at least{' '}
               <strong>{Math.ceil(result.geometry.length * 10) / 10} mm long</strong>, including the
-              gray margins.
+              gray margins. Cut it a little longer, because Joy 2 ejects vinyl that measures short.
             </p>
           </div>
         </div>
