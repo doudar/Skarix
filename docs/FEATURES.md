@@ -44,7 +44,7 @@ Undo/redo and clipboard shortcuts work in the active editor. Delete removes a se
 
 For registered cutting, choose a machine, Letter or A4 paper and material settings. **Print & cut** prepares marked pages and matching contours. Inspect the preview, print at actual size, and use the matching job.
 
-[Joy 2 on Windows](CRICUT-WORKFLOW.md#joy-2-on-windows) offers two experimental workflows over Bluetooth LE. Both still need hardware testing in Skarix.
+[Joy 2](CRICUT-WORKFLOW.md#joy-2) offers two experimental workflows over Bluetooth LE on Windows and Linux. On Linux, [guided setup](CRICUT-WORKFLOW.md#joy-2-on-linux) gets the cutting engine, signs you in to Cricut and connects the cutter without Design Space. A matless cut has been physically tested on Linux. Pen drawing, Print Then Cut and Joy 2 on Windows still need hardware testing.
 
 - **Print Then Cut** arranges stickers at their original size and rotation on numbered halves of Letter or A4 paper. Trim the page down the center and load one half at a time on a 4.5 × 12 inch LightGrip mat. Each half has its own registration marks and matching contours.
 - **Matless** sends contours directly to Smart Vinyl. Cut all paths, draw all paths, or draw open paths before cutting closed ones. Mixed jobs pause for a tool swap.

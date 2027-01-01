@@ -170,7 +170,7 @@ async function getMachineKey(
     machine = 'explore-5',
   } = {},
 ) {
-  const model = require('./bifrost-device.cjs').bifrostMachine(machine);
+  require('./bifrost-device.cjs').bifrostMachine(machine);
   if (!authorized)
     throw Error('Authorize use of the signed-in Design Space session before connecting.');
   if (!isSupportedApplicationVersion(applicationVersion))
@@ -188,6 +188,15 @@ async function getMachineKey(
         : 'Could not read the Design Space session. Open Design Space and sign in, then close it.',
     );
   }
+  return getMachineKeyWith(session, applicationVersion, { machine, fetchImpl });
+}
+// Exchanges a current Cricut session for one machine key. The token is not kept.
+async function getMachineKeyWith(
+  session,
+  applicationVersion,
+  { machine = 'explore-5', fetchImpl = fetch } = {},
+) {
+  const model = require('./bifrost-device.cjs').bifrostMachine(machine);
   const client = 'design3.appdesign@' + applicationVersion;
   let r;
   try {
@@ -241,4 +250,4 @@ async function getMachineKey(
     d.key = undefined;
   }
 }
-module.exports = { getMachineKey, sessionFromCache, readCache };
+module.exports = { getMachineKey, getMachineKeyWith, sessionFromCache, readCache };

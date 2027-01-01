@@ -66,7 +66,7 @@ function validJoyScan(machine, scan) {
     );
   });
 }
-async function buildPressurePlot(api, settings, paths, scan) {
+async function buildPressurePlot(api, settings, paths, scan, limits) {
   const { machine, matless, joy } = plotMaterial(settings, scan !== undefined);
   if (joy && !matless && !validJoyScan(machine, scan))
     throw Error('Invalid Joy 2 registration scan. Prepare the printed half sheet again.');
@@ -88,8 +88,10 @@ async function buildPressurePlot(api, settings, paths, scan) {
     );
   const requested = materialForSettings(settings).motion;
   const motion = joy ? [4, 20, 6, 30].map((limit, i) => Math.min(limit, requested[i])) : requested;
-  const cutting = move(motion[0], motion[1]),
-    travel = move(motion[2], motion[3]);
+  // A Joy 2 refuses to line up material faster than its own limits allow.
+  const within = (movement, limit) => (limit ? movement.limitedBy(limit) : movement);
+  const cutting = within(move(motion[0], motion[1]), limits?.line),
+    travel = within(move(motion[2], motion[3]), limits?.move);
   const tool = (type, action) =>
     new B.PressureToolDescription(type, action, B.PressureToolColor.fromHexString('#000000'));
   const tools = new Map();
@@ -181,6 +183,41 @@ async function buildPressurePlot(api, settings, paths, scan) {
 async function buildPressureTest(api, settings) {
   return buildPressurePlot(api, settings, ['M25.4 25.4 L38.1 25.4 L38.1 38.1 L25.4 38.1 Z']);
 }
+// Names the engine's own error classes only. Other error text may contain device data.
+function engineErrorName(errors, error) {
+  return Object.getOwnPropertyNames(errors ?? {}).find(
+    (key) =>
+      /^[A-Z]/.test(key) && typeof errors[key] === 'function' && error instanceof errors[key],
+  );
+}
+// A number or an engine class name identifies the cause without repeating its text.
+function describeReason(engine, reason) {
+  const Generic = engine.PressureMachinesGenericError;
+  if (Generic && reason instanceof Generic) return `code ${Number(reason.code)}`;
+  for (const key of Object.getOwnPropertyNames(engine)) {
+    if (!key.endsWith('Error') || typeof engine[key] !== 'function') continue;
+    const name = engineErrorName(engine[key], reason);
+    if (name) return `${key}.${name}`;
+  }
+}
+function describeProblem(api, error, needed) {
+  const name = engineErrorName(api.Bifrost.PressureMachinesPlotJobError, error);
+  if (!name) return undefined;
+  if (name === 'MaterialTooShort') {
+    const size = (length) =>
+      Number.isFinite(length?.inches)
+        ? `${(length.inches * 25.4).toFixed(1)} mm (${length.inches.toFixed(2)} in)`
+        : undefined;
+    const found = size(error.detectedLength),
+      wanted = size(needed);
+    return `The material is too short.${found ? ` Joy 2 measured ${found}.` : ''}${
+      wanted ? ` This job needs ${wanted}.` : ''
+    } Use a longer piece, then reconnect.`;
+  }
+  const words = name.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
+  const detail = describeReason(api.Bifrost, error.reason);
+  return `Joy 2 stopped the job: ${words}${detail ? ` (${detail})` : ''}. Check the machine, then reconnect.`;
+}
 function toolPrompt(event) {
   const [tool] = Array.from(event.actions ?? []).flatMap((action) => [...(action.newTools ?? [])]);
   if (tool?.toolType === 'pen') return 'Insert the black Joy pen, then choose Resume in Skarix.';
@@ -204,7 +241,15 @@ async function startPressureTest({
   const before = await device.moveSkill.getCarriageStatus();
   if (before.carriageState !== 'idle' || before.queuedMovesCount !== 0)
     throw Error('The cutter must be idle before starting a cut.');
-  const { config, resolved } = await build(api, settings);
+  const limits = joy
+    ? {
+        line: await device.moveSkill.getMaxLineToMovementSettings3D(),
+        move: await device.moveSkill.getMaxMoveToMovementSettings3D(),
+      }
+    : undefined;
+  if (joy && !(limits.line && limits.move))
+    throw Error('Could not read how fast this Joy 2 can move. Reconnect and try again.');
+  const { config, resolved } = await build(api, settings, limits);
   if (joy && !!config.ptcConfig !== requireScan)
     throw Error('Could not confirm the correct registration scan mode for Joy 2.');
   config.initialTools = await device.toolSkill.getInitialTools(config.tools, config.builder);
@@ -220,7 +265,11 @@ async function startPressureTest({
     scanned = !requireScan,
     paused = false;
   const canResume = () => !cancelled && !failed && !finished && !paused;
-  let feedStep, feedTimer;
+  let feedStep, feedTimer, problem, lastEvent;
+  const eventNames = Object.getOwnPropertyNames(E).filter((name) => /^[A-Z]/.test(name));
+  const noteProblem = (error) => {
+    if (joy && error) problem ??= describeProblem(api, error, config.materialLengthToMeasure);
+  };
   function failJob(message) {
     if (failed || cancelled || finished) return;
     failed = true;
@@ -278,6 +327,9 @@ async function startPressureTest({
   const token = await device.plotJob.registerEventsCallback(async (event) => {
     if (cancelled || finished) return;
     if (joy) {
+      noteProblem(event.error);
+      if (!failed && !(event instanceof E.Finished))
+        lastEvent = eventNames.find((name) => event instanceof E[name]) ?? lastEvent;
       if (failed && !(event instanceof E.Finished)) return;
       if (event.error && !(event instanceof E.Finished)) {
         failJob('Joy 2 reported an error. Cancelling the job…');
@@ -362,7 +414,9 @@ async function startPressureTest({
         cutRequested = true;
         readyToCut = false;
         onReadyToCut(false);
-        await advanceJob();
+        // As with loading, Joy 2 is told to go on only after this callback has returned.
+        if (joy) requestFeed('start');
+        else await advanceJob();
       }
     }
     if (event instanceof E.PlotStarted) {
@@ -417,6 +471,17 @@ async function startPressureTest({
       if (after.carriageState !== 'idle' || after.queuedMovesCount !== 0)
         throw Error('The cut finished but the carriage is not idle.');
       return { cancelled: false };
+    } catch (error) {
+      if (joy && !cancelled) {
+        noteProblem(error);
+        // Safe to show: our own words, and the name of an engine step.
+        error.reason =
+          problem ??
+          `Joy 2 stopped before the job was finished${
+            lastEvent ? ` (last step: ${lastEvent})` : ''
+          }. Check the material length, tool and machine, then reconnect.`;
+      }
+      throw error;
     } finally {
       finished = true;
       clearTimeout(feedTimer);

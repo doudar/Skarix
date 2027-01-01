@@ -6,6 +6,8 @@ import { DISCONNECTED_CUTTER, type CutterState } from '../lib/cutter';
 import { cutSettingsSummary, readCutSettings, directCutIssue } from '../lib/cut-settings';
 import { watchCutterPage } from '../lib/cutter-page-connection';
 import type { JoyJob } from '../lib/joy-job';
+import { setupError } from '../lib/joy-setup';
+import { openJoySetup, refreshJoySetup, useJoySetupStatus } from './JoySetup';
 
 export default function CutterPanel({
   job,
@@ -26,6 +28,7 @@ export default function CutterPanel({
   const matless = feed === 'matless' && !!model.matless;
   const joyPrint = machine === 'joy-2' && !matless;
   const mac = window.skarix?.platform === 'darwin';
+  const linux = window.skarix?.platform === 'linux';
   const [state, setState] = useState<CutterState>(DISCONNECTED_CUTTER);
   const [preferredTransport, setTransport] = useState<'usb' | 'ble'>(() => {
     try {
@@ -96,9 +99,12 @@ export default function CutterPanel({
     setMaterialReady(false);
   }, [active, state.encrypted]);
   const api = window.skarix?.cutter;
+  const setup = useJoySetupStatus();
+  const needsSetup = linux && !!setup && !(setup.engine && setup.key);
   const settings = matless ? matlessJob?.settings : prepared?.settings;
   const materialIssue = settings ? directCutIssue(settings, machine, feed) : '';
-  const available = model.directConnect && (!mac || machine === 'explore-5');
+  const available =
+    model.directConnect && (!mac || machine === 'explore-5') && (!linux || machine === 'joy-2');
   useEffect(() => {
     setSavedKey(undefined);
     setAuthorized(false);
@@ -106,7 +112,7 @@ export default function CutterPanel({
     setError('');
   }, [machine]);
   useEffect(() => {
-    if (!api || !active || !available) {
+    if (!api || !active || !available || needsSetup) {
       setPending(false);
       return;
     }
@@ -121,11 +127,11 @@ export default function CutterPanel({
           setAuthorized(available);
         },
         pending: setPending,
-        error: setError,
+        error: (text) => setError(setupError(text)),
       },
       machine,
     );
-  }, [api, active, transport, machine, available]);
+  }, [api, active, transport, machine, available, needsSetup]);
   const cutting = state.status === 'cutting';
   const connected =
     ['connected', 'cutting'].includes(state.status) &&
@@ -139,13 +145,17 @@ export default function CutterPanel({
   useEffect(() => {
     onJobActive?.(cutting || (connected && pending));
   }, [onJobActive, cutting, connected, pending]);
+  // A key the cutter refused has been removed, so offer setup again.
+  useEffect(() => {
+    if (linux && savedKey === false) refreshJoySetup();
+  }, [linux, savedKey]);
   async function run(action: () => Promise<CutterState>) {
     setPending(true);
     setError('');
     try {
       setState(await action());
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(setupError(e));
     } finally {
       setPending(false);
     }
@@ -203,17 +213,28 @@ export default function CutterPanel({
         {!matless && model.mat
           ? ` · ${model.mat.width} × ${model.mat.height} inch ${joyPrint ? 'LightGrip ' : ''}mat`
           : ''}{' '}
-        · Close Design Space before connecting.
+        · {linux ? 'Close the Cricut app on other devices' : 'Close Design Space'} before
+        connecting.
       </p>
       {!model.directConnect ? (
         <p role="status">{model.unavailableReason}</p>
       ) : model.matless && (!api || !available || !state.supported) ? (
-        <p role="status">Joy 2 requires the Windows desktop app and Bluetooth LE.</p>
-      ) : !api || !state.supported ? (
+        <p role="status">Joy 2 requires the Windows or Linux desktop app and Bluetooth LE.</p>
+      ) : !api || !state.supported || (linux && !available) ? (
         <p>
           Direct cutter control requires the Windows or macOS desktop app. Printing and exports
           remain available here.
         </p>
+      ) : needsSetup ? (
+        <section className="cutter-test" aria-label="Cutter setup">
+          <p>
+            Skarix needs a one-time setup before it can cut with your Joy 2. It takes about five
+            minutes.
+          </p>
+          <button className="primary" onClick={openJoySetup}>
+            Set up Joy 2
+          </button>
+        </section>
       ) : (
         <>
           {otherMachineConnected && (
@@ -237,13 +258,18 @@ export default function CutterPanel({
               Cancel connection
             </button>
           )}
+          {linux && !connected && !busy && (
+            <button className="text-button" onClick={openJoySetup}>
+              Open Joy 2 setup
+            </button>
+          )}
           {!model.directCut && <p>{model.unavailableReason}</p>}
           {!model.hardwareVerified && (
             <p className="muted">
               {`${model.name} support is experimental and has not been physically validated.`}
             </p>
           )}
-          {!connected && savedKey === false && (
+          {!linux && !connected && savedKey === false && (
             <section className="cutter-test" aria-label="Cutter setup">
               <h3>
                 {setupOpened ? 'Finish setup, then return to Skarix' : 'Set up your cutter key'}
@@ -327,7 +353,7 @@ export default function CutterPanel({
               </button>
             )}
           </div>
-          {!connected && !savedKey && (
+          {!linux && !connected && !savedKey && (
             <label className="workflow-check">
               <input
                 type="checkbox"

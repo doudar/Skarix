@@ -230,3 +230,17 @@ test('invalid Joy 2 geometry and pen counts are rejected before native calls', a
   assert.equal(config.materialLengthToMeasure, 12);
   assert.equal(config.bladeAlignmentPressure.grams, 70);
 });
+
+test('Joy 2 never moves faster than the limits the machine reports', async () => {
+  const api = nativeApi();
+  let travel: unknown;
+  const movement = api.Tesseract.MovementSettings3D;
+  (movement.prototype as any).limitedBy = (limit: string) => `within ${limit}`;
+  api.Tesseract.PressurePlotBuilder.create().setMovementSettings = (value?: unknown) => {
+    travel = value;
+  };
+  const limits = { line: 'line limit', move: 'move limit' };
+  const { config } = await buildPressurePlot(api, joy, paths, undefined, limits);
+  assert.equal(travel, 'within move limit');
+  assert.deepEqual(config.bladeAlignmentMovementConfig, ['within move limit', 'within line limit']);
+});

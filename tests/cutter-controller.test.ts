@@ -264,7 +264,7 @@ test('closing terminates a helper that ignores IPC disconnect after a bounded gr
 
 test('browser and unsupported hosts cannot start the native worker', async () => {
   const c = createCutterController({
-    platform: 'linux',
+    platform: 'freebsd',
     forkProcess: () => assert.fail('must not start'),
   });
   assert.equal(c.snapshot().supported, false);

@@ -1,11 +1,13 @@
 // Isolated native/WASM owner. The renderer never receives credentials, paths, or raw packets.
 const { loadInstalledRuntime } = require('./runtime.cjs');
 const { DeviceSession } = require('./device-session.cjs');
+const { BluezSession } = require('../linux/bluetooth.cjs');
 const { connectionKey, authenticateWithKey } = require('./connection-key.cjs');
 const { homeIdleDevice } = require('./home.cjs');
 const { startSheetJob } = require('./sheet-job.cjs');
 const { bifrostMachine, createDevice, matchesDescriptor } = require('./bifrost-device.cjs');
 let selectedMachine = bifrostMachine('explore-5');
+const linux = process.platform === 'linux';
 const { one, scalar } = require('./wire.cjs');
 console.log = console.error = () => {}; // Installed runtime diagnostics may contain device data.
 let state = { status: 'disconnected', encrypted: false, message: 'Not connected' };
@@ -120,6 +122,15 @@ async function connect(
     fresh,
     savedOnly,
     machine: machine.id,
+    // There is no Design Space sign-in to read on Linux. Setup saves the key instead.
+    ...(linux
+      ? {
+          savedOnly: false,
+          fetchKey: async () => {
+            throw Error('Could not use a saved cutter key. Choose Set up Joy 2 and sign in.');
+          },
+        }
+      : {}),
   });
   initialization?.signal.throwIfAborted();
   const { Bifrost: B, Runtime: R } = runtime.api;
@@ -127,7 +138,9 @@ async function connect(
     transport === 'usb' ? 'usbSerial' : 'bluetoothLowEnergySerial',
     machine.deviceType,
   );
-  session = new DeviceSession(runtime.installation.bridgeExecutable, { timeoutMs: 12000 });
+  session = linux
+    ? new BluezSession()
+    : new DeviceSession(runtime.installation.bridgeExecutable, { timeoutMs: 12000 });
   let devices;
   publish({
     message: transport === 'usb' ? `Finding ${machine.name} on USB…` : 'Scanning Bluetooth…',
@@ -144,11 +157,19 @@ async function connect(
     });
     if (!found.ready)
       throw Error(
-        'Bluetooth is not ready after initialization. Enable Bluetooth and allow Bluetooth access for Skarix and its helper in system privacy settings, then try again.',
+        linux
+          ? 'Bluetooth is turned off or not available. Turn it on, then try again.'
+          : 'Bluetooth is not ready after initialization. Enable Bluetooth and allow Bluetooth access for Skarix and its helper in system privacy settings, then try again.',
       );
     session.adapterId = [...session.adapters][0];
     devices = found.devices;
   }
+  if (linux && devices.length !== 1)
+    throw Error(
+      devices.length
+        ? 'Could not tell which Joy 2 to use. Turn the others off, then try again.'
+        : 'Could not find your Joy 2. Check that it is turned on and nearby, and close the Cricut app on your phone, tablet and other computers. It accepts one connection at a time.',
+    );
   if (devices.length !== 1)
     throw Error(
       `Expected one ${machine.name}; found ${devices.length}. Quit Design Space and other apps using the cutter, then connect one powered-on cutter. Select ${machine.name} inside Skarix; do not pair it in system Bluetooth settings.`,
@@ -374,7 +395,7 @@ process.on('message', async (request) => {
                 : 'Sheet cut complete — carriage idle.',
           });
         })
-        .catch(async () => {
+        .catch(async (error) => {
           if (activeJob !== job) return;
           activeJob = undefined;
           clearTimeout(jobDeadline);
@@ -383,9 +404,9 @@ process.on('message', async (request) => {
             encrypted: false,
             phase: undefined,
             cutSettings: undefined,
-            message: matless
-              ? 'Joy 2 did not confirm the job finished. Check the vinyl length, tool and machine before reconnecting.'
-              : 'The cutter did not confirm a successful registered cut. Check the printed marks, material, and machine before reconnecting.',
+            message:
+              error?.reason ??
+              'The cutter did not confirm a successful registered cut. Check the printed marks, material, and machine before reconnecting.',
           });
           await cleanup();
         });

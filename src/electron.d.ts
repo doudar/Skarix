@@ -130,6 +130,7 @@ declare global {
         resume: () => Promise<import('./lib/cutter').CutterState>;
         onState: (callback: (state: import('./lib/cutter').CutterState) => void) => () => void;
       };
+      setup?: import('./lib/joy-setup').SetupApi;
       saveProject?: (defaultName: string, data: string) => Promise<boolean>;
       cricut?: {
         inspect: () => Promise<{

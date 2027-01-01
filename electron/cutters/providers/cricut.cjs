@@ -3,9 +3,11 @@ const path = require('node:path');
 // No paths, SDK class names or authentication endpoints come from renderer input.
 module.exports = Object.freeze({
   id: 'cricut',
-  platforms: Object.freeze(['win32', 'darwin']),
+  platforms: Object.freeze(['win32', 'darwin', 'linux']),
   transports(machine, platform) {
-    return platform === 'darwin' ? (machine.id === 'explore-5' ? ['ble'] : []) : machine.transports;
+    if (platform === 'darwin') return machine.id === 'explore-5' ? ['ble'] : [];
+    if (platform === 'linux') return machine.id === 'joy-2' ? ['ble'] : [];
+    return machine.transports;
   },
   worker: path.join(__dirname, '../../cutter/worker.cjs'),
   validateJob(text, sheetIndex, machine) {
